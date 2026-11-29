@@ -9,6 +9,7 @@ La enfermedad de Crohn es una enfermedad inflamatoria intestinal (EII) crónica.
 | Si quieres… | Abre… |
 | --- | --- |
 | Saber qué buscar y cómo valorar lo que encuentras | [Cómo investigar](como-investigar.md) |
+| Seguir las preguntas y leer los primeros hallazgos | [Investigación en curso](investigacion.md) |
 | Organizar la alimentación, el movimiento y el descanso | [Vivir el día a día](vida-diaria.md) |
 | Preparar una visita o un plan para un posible brote | [Plantilla de consulta](plantilla-consulta.md) |
 
