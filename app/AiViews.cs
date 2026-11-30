@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -180,7 +181,7 @@ internal sealed partial class MainWindow
                 : aiRequest is not null && !busyHere ? "Hay una consulta en otra conversación."
                 : !isClosed && string.IsNullOrWhiteSpace(aiSettings.EffectiveKey) ? "La conexión de IA no está disponible en este equipo." : "";
             rows.Children.Clear();
-            if (thread.Context is not null) Add(rows, ChatMessage("Resumen de la conversación anterior", FormatAiText(thread.Context), Tint), 10);
+            if (thread.Context is not null) Add(rows, ChatMessage("Resumen de la conversación anterior", thread.Context, Tint, true), 10);
             if (thread.Turns.Count == 0 && !isClosed)
                 Add(rows, Text("Busca estudios en I+D y pulsa «Preguntar a la IA», o pega un resumen de PubMed y pide una explicación en español.", 14, Muted), 12);
             if (thread.Turns.Count > chat.VisibleTurns)
@@ -192,10 +193,10 @@ internal sealed partial class MainWindow
             foreach (var turn in thread.Turns.TakeLast(chat.VisibleTurns))
             {
                 Add(rows, ChatMessage("Tú", turn.Question, Tint), 8);
-                if (turn.Answer is not null) Add(rows, ChatMessage("Respuesta de la IA", FormatAiText(turn.Answer), Surface), 14);
+                if (turn.Answer is not null) Add(rows, ChatMessage("Respuesta de la IA", turn.Answer, Surface, true), 14);
             }
             if (thread.Summary is not null)
-                Add(rows, ChatMessage("Resumen de traspaso · extractos", FormatAiText(thread.Summary), Tint), 10);
+                Add(rows, ChatMessage("Resumen de traspaso · extractos", thread.Summary, Tint, true), 10);
             Dispatcher.BeginInvoke(() =>
             {
                 if (scrollToEnd) transcript.ScrollToEnd();
@@ -209,7 +210,73 @@ internal sealed partial class MainWindow
         };
     }
 
-    private static string FormatAiText(string text) => text.Replace("**", "\"");
+    /// <summary>
+    /// El Markdown sencillo que devuelve la IA, como texto con formato: títulos (#), viñetas (-, *, •), listas numeradas,
+    /// citas (>), **negrita** y `código`. Las tablas se muestran en letra de ancho fijo. Lo demás queda como texto.
+    /// </summary>
+    internal static FlowDocument MarkdownDocument(string text, Brush foreground)
+    {
+        var document = new FlowDocument
+        {
+            PagePadding = new Thickness(0), FontFamily = new FontFamily("Segoe UI"), FontSize = 14, Foreground = foreground,
+            TextAlignment = TextAlignment.Left
+        };
+        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.TrimEnd();
+            var trimmed = line.TrimStart();
+            if (trimmed.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^([-*_]\s*){3,}$")) continue;
+            var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 6) };
+            var heading = System.Text.RegularExpressions.Regex.Match(trimmed, @"^(#{1,6})\s+(.*)$");
+            var bullet = System.Text.RegularExpressions.Regex.Match(trimmed, @"^[-*•]\s+(.*)$");
+            var numbered = System.Text.RegularExpressions.Regex.Match(trimmed, @"^(\d{1,3}[.)])\s+(.*)$");
+            var indent = Math.Min(line.Length - trimmed.Length, 8) * 7;
+            if (heading.Success)
+            {
+                paragraph.FontWeight = FontWeights.SemiBold;
+                paragraph.FontSize = heading.Groups[1].Length <= 2 ? 16 : 15;
+                paragraph.Margin = new Thickness(0, 6, 0, 4);
+                AddInline(paragraph, heading.Groups[2].Value.Replace("**", ""));
+            }
+            else if (trimmed.StartsWith('|'))
+            {
+                if (System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\|[\s:|-]+\|?$")) continue;
+                paragraph.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                paragraph.FontSize = 12.5;
+                paragraph.Margin = new Thickness(0, 0, 0, 2);
+                AddInline(paragraph, trimmed);
+            }
+            else if (bullet.Success || numbered.Success)
+            {
+                paragraph.Margin = new Thickness(14 + indent, 0, 0, 4);
+                paragraph.TextIndent = -12;
+                paragraph.Inlines.Add(new Run(bullet.Success ? "•  " : numbered.Groups[1].Value + " "));
+                AddInline(paragraph, bullet.Success ? bullet.Groups[1].Value : numbered.Groups[2].Value);
+            }
+            else if (trimmed.StartsWith('>'))
+            {
+                paragraph.FontStyle = FontStyles.Italic;
+                paragraph.Margin = new Thickness(10, 0, 0, 6);
+                AddInline(paragraph, trimmed.TrimStart('>', ' '));
+            }
+            else AddInline(paragraph, trimmed);
+            document.Blocks.Add(paragraph);
+        }
+        return document;
+
+        static void AddInline(Paragraph paragraph, string value)
+        {
+            // **negrita** y `código`; un ** sin pareja se deja tal cual.
+            foreach (System.Text.RegularExpressions.Match part in
+                     System.Text.RegularExpressions.Regex.Matches(value, @"\*\*(.+?)\*\*|`([^`]+)`|[^*`]+|[*`]"))
+            {
+                if (part.Groups[1].Success) paragraph.Inlines.Add(new Bold(new Run(part.Groups[1].Value)));
+                else if (part.Groups[2].Success)
+                    paragraph.Inlines.Add(new Run(part.Groups[2].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas") });
+                else paragraph.Inlines.Add(new Run(part.Value));
+            }
+        }
+    }
 
     private static Button ComposerButton(string name, string shape, Action action)
     {
@@ -226,17 +293,32 @@ internal sealed partial class MainWindow
         return button;
     }
 
-    private static Border ChatMessage(string label, string value, Brush background)
+    private static Border ChatMessage(string label, string value, Brush background, bool markdown = false)
     {
         var message = new StackPanel();
         Add(message, Text(label, 12, Accent, true), 4);
-        var body = Input(value, label, true);
-        body.IsReadOnly = true;
-        body.MinHeight = 0;
-        body.BorderThickness = new Thickness(0);
-        body.Padding = new Thickness(0);
-        body.Background = background;
-        Add(message, body);
+        if (markdown)
+        {
+            // Solo lectura pero seleccionable y copiable, como el cuadro de texto que sustituye.
+            var rich = new RichTextBox
+            {
+                Document = MarkdownDocument(value, Ink), IsReadOnly = true, IsDocumentEnabled = false,
+                BorderThickness = new Thickness(0), Padding = new Thickness(0), Background = background, Foreground = Ink,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            AutomationProperties.SetName(rich, label);
+            Add(message, rich);
+        }
+        else
+        {
+            var body = Input(value, label, true);
+            body.IsReadOnly = true;
+            body.MinHeight = 0;
+            body.BorderThickness = new Thickness(0);
+            body.Padding = new Thickness(0);
+            body.Background = background;
+            Add(message, body);
+        }
         var card = Card(message);
         card.Background = background;
         card.Padding = new Thickness(10);
@@ -412,7 +494,7 @@ internal sealed partial class MainWindow
         var answered = false;
         try
         {
-            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token);
+            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token, current.Area.AiBrief);
             answered = true;
             deepNext = false;
             var completed = pending with { Turns = [.. pending.Turns.SkipLast(1), turn with { Answer = answer }], Updated = DateTimeOffset.UtcNow };

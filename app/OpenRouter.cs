@@ -121,6 +121,7 @@ internal sealed class OpenRouterClient(HttpClient http)
         Si el usuario solo comparte un enlace y no puedes leer su contenido, pídele el texto.
         Distingue evidencia científica de consejos personales. No diagnostiques ni recomiendes
         cambiar medicación. No inventes citas, datos, resultados ni referencias.
+        Formato: títulos cortos con ##, listas con guiones y **negrita** solo para lo importante. No uses tablas.
         """;
 
     internal static readonly OpenRouterClient Default = new(new HttpClient(new SocketsHttpHandler
@@ -139,15 +140,19 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation) =>
         AskAsync(key, model, history, question, false, cancellation);
 
+    /// <summary>Las instrucciones fijas y, si hay cuaderno, de qué enfermedad hablamos y para qué sirve el chat.</summary>
+    internal static string SystemPrompt(string? brief) =>
+        string.IsNullOrWhiteSpace(brief) ? Instructions : Instructions + "\n" + brief.Trim();
+
     internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, bool deep,
-        CancellationToken cancellation)
+        CancellationToken cancellation, string? brief = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Content = JsonContent.Create(new
         {
             model,
-            messages = new[] { new AiMessage("system", Instructions) }.Concat(history).Append(new AiMessage("user", question)),
+            messages = new[] { new AiMessage("system", SystemPrompt(brief)) }.Concat(history).Append(new AiMessage("user", question)),
             max_tokens = deep ? DeepMaxTokens : MaxTokens,
             stream = false,
             // Primero el proveedor más barato; si falla, OpenRouter pasa al siguiente por precio.

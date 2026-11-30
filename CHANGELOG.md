@@ -7,6 +7,11 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.7.0 · 30 de noviembre de 2026
+
+- Las respuestas de la IA se ven con formato: títulos, **negritas**, viñetas, listas numeradas y código. Antes las negritas salían como comillas.
+- Cada cuaderno le dice a la IA de qué enfermedad hablamos y para qué sirve el chat (Hipoacusia, EPOC, EII-Chron y los cuadernos propios con su nombre).
+
 ## Windows 1.6.1 · 30 de noviembre de 2026
 
 - Corrige los resúmenes de Europe PMC: un «P<0.017» se tomaba por una etiqueta HTML y se perdía el texto hasta la siguiente, con frases y datos cortados. Ahora llega el resumen completo.

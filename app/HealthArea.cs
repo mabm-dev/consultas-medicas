@@ -37,6 +37,31 @@ internal sealed record HealthArea(string Key, string Name, string Description, s
             "\uE8A5", ["Informe", "Analítica", "Prueba", "Imagen", "Otro"]);
     }
 
+    /// <summary>Lo que la IA necesita saber de este cuaderno: de qué enfermedad hablamos y para qué sirve el chat.</summary>
+    internal string AiBrief => (Key switch
+    {
+        "hipoacusia" =>
+            "Este chat pertenece al cuaderno de Hipoacusia: pérdida de audición. Sirve para entender audiometrías " +
+            "(umbrales en dB por frecuencia), timpanometrías, logoaudiometrías e informes de audición; para leer estudios " +
+            "científicos sobre causas, evolución, audífonos, implantes y protección auditiva; y para preparar preguntas " +
+            "para otorrinolaringología o audiología.",
+        "epoc" =>
+            "Este chat pertenece al cuaderno de EPOC: enfermedad pulmonar obstructiva crónica. Sirve para entender " +
+            "espirometrías (FEV1, FVC, FEV1/FVC), oximetrías, gasometrías y la prueba de marcha; para leer estudios " +
+            "científicos sobre inhaladores, rehabilitación respiratoria, exacerbaciones, vacunas y oxigenoterapia; y para " +
+            "preparar preguntas para neumología.",
+        "eii-chron" =>
+            "Este chat pertenece al cuaderno EII-Chron: enfermedad inflamatoria intestinal, sobre todo enfermedad de Crohn. " +
+            "Sirve para entender analíticas (calprotectina fecal, PCR, hemograma, ferritina, albúmina), colonoscopias e " +
+            "índices endoscópicos, biopsias, ecografía intestinal y resonancia; para leer estudios científicos sobre " +
+            "fármacos (biológicos, inmunomoduladores, moléculas pequeñas), dieta, brotes, remisión y cirugía; y para " +
+            "preparar preguntas para el equipo de digestivo o la unidad de EII.",
+        _ =>
+            $"Este chat pertenece al cuaderno personal «{Name}». Céntrate en esa enfermedad o condición. Sirve para " +
+            "entender informes y pruebas, leer estudios científicos sobre ella y preparar preguntas para el equipo médico. " +
+            "Si el nombre no deja claro de qué trata, pregúntalo antes de suponer."
+    }) + " Si la pregunta es sobre otra enfermedad, respóndela igualmente y sugiere usar el cuaderno que corresponda.";
+
     internal Advance[] Advances => Key == Crohn.Key ? ReferenceMaterial.Advances : [];
     internal List<Topic> CreateTopics() => Key == Crohn.Key ? ReferenceMaterial.Topics() : [];
 }

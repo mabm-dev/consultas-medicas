@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -53,6 +54,7 @@ internal static class Verify
             VerifyBackupAndReport(store, directory, preview);
             VerifyAreaIsolation(store, directory);
             var oldThread = VerifyAi(store, directory);
+            VerifyMarkdown(preview);
             var custom = HealthArea.Custom(HealthArea.NormalizeName("  Cuaderno   de prueba "));
             store.SaveCustomAreas([custom]);
             if (store.LoadCustomAreas().Single().Key != HealthArea.Custom("CUADERNO DE PRUEBA").Key)
@@ -228,6 +230,8 @@ internal static class Verify
                 return messages[messages.GetArrayLength() - 1].GetProperty("content").GetString() switch
                 {
                     "límite" => Reply(HttpStatusCode.BadRequest, """{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}"""),
+                    "cuaderno" when !messages[0].GetProperty("content").GetString()!.Contains("enfermedad inflamatoria intestinal") =>
+                        throw new InvalidOperationException("The notebook brief was not sent in the system prompt."),
                     "cortada" => Reply(HttpStatusCode.OK, """{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"Qué tasas"}}]}"""),
                     _ => Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Respuesta de prueba."}}]}""")
                 };
@@ -241,6 +245,13 @@ internal static class Verify
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "cortada", default).GetAwaiter().GetResult() !=
                 "Qué tasas\n\n" + OpenRouterClient.CutNote)
                 throw new InvalidOperationException("A truncated answer was shown as if it were complete.");
+            if (client.AskAsync(key, AiSettings.DefaultModel, history, "cuaderno", false, default, HealthArea.Crohn.AiBrief)
+                    .GetAwaiter().GetResult() != "Respuesta de prueba.")
+                throw new InvalidOperationException("The notebook request failed.");
+            if (HealthArea.All.Concat([HealthArea.Custom("Migraña")]).Select(area => area.AiBrief).Distinct().Count() != 4 ||
+                !HealthArea.Custom("Migraña").AiBrief.Contains("«Migraña»") || !HealthArea.Lung.AiBrief.Contains("EPOC") ||
+                !HealthArea.Hearing.AiBrief.Contains("audición"))
+                throw new InvalidOperationException("Each notebook needs its own AI brief.");
             VerifyEuropePmc();
             try
             {
@@ -259,6 +270,31 @@ internal static class Verify
                 Directory.Delete(folder);
             }
         }
+    }
+
+    private static void VerifyMarkdown(string preview)
+    {
+        const string sample = "## Qué investigaron\nEs un **caso clínico**, no un ensayo.\n\n- **Muestra:** una paciente de 26 años\n" +
+            "- Fármaco: `guselkumab`\n  - Dosis: no consta\n1. Primer límite\n> Nota al margen\n---\n| Grupo | Tasa |\n|---|---|\n| A | 29,5 % |\n" +
+            "Un asterisco suelto * y un ** sin cerrar.";
+        var document = MainWindow.MarkdownDocument(sample, Brushes.Black);
+        var paragraphs = document.Blocks.OfType<Paragraph>().ToArray();
+        var text = string.Join("\n", paragraphs.Select(p => new TextRange(p.ContentStart, p.ContentEnd).Text));
+        if (paragraphs.Length != 10 || paragraphs[0].FontWeight != FontWeights.SemiBold ||
+            !paragraphs[1].Inlines.OfType<Bold>().Any(b => new TextRange(b.ContentStart, b.ContentEnd).Text == "caso clínico") ||
+            !text.Contains("•  Muestra: una paciente") || !text.Contains("1. Primer límite") || text.Contains("**caso") ||
+            text.Contains("|---|") || !text.Contains("Un asterisco suelto * y un ** sin cerrar."))
+            throw new InvalidOperationException("The AI answer formatting is wrong.");
+        var box = new RichTextBox { Document = MainWindow.MarkdownDocument(sample, Brushes.Black), Width = 320, BorderThickness = new Thickness(0) };
+        box.Measure(new Size(320, double.PositiveInfinity));
+        box.Arrange(new Rect(box.DesiredSize));
+        box.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(320, Math.Max(1, (int)Math.Ceiling(box.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(box);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.ChangeExtension(preview, ".markdown.png"));
+        png.Save(file);
     }
 
     private static void VerifyEuropePmc()
