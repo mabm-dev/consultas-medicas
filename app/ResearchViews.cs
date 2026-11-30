@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
@@ -76,23 +77,7 @@ internal sealed partial class MainWindow
     {
         Heading("I+D", "Organiza preguntas, guarda fuentes y resume lo que se sabe.");
         if (!demo) Add(content, Action("Nueva pregunta", () => EditTopic(null), true, "\uE710"), 16);
-        var search = new StackPanel();
-        var query = Input("", "Consulta en PubMed");
-        var row = new DockPanel { LastChildFill = true };
-        var open = Action("Abrir PubMed", () =>
-        {
-            var value = query.Text.Trim();
-            var address = value.Length == 0 ? "https://pubmed.ncbi.nlm.nih.gov/" :
-                $"https://pubmed.ncbi.nlm.nih.gov/?term={Uri.EscapeDataString(value)}";
-            OpenSource(address);
-        });
-        open.Margin = new Thickness(8, 0, 0, 0);
-        DockPanel.SetDock(open, Dock.Right);
-        row.Children.Add(open);
-        row.Children.Add(query);
-        Add(search, Field("Términos de búsqueda generales", row), 5);
-        Add(search, Text("Esta búsqueda abre PubMed en el navegador.", 12, Muted));
-        Add(content, Card(search), 15);
+        Add(content, StudySearch(), 15);
 
         var status = Choice(new[] { "Todas" }.Concat(ReferenceMaterial.States), "Estado");
         Add(content, Field("Estado", status), 12);
@@ -122,6 +107,113 @@ internal sealed partial class MainWindow
         }
         status.SelectionChanged += (_, _) => Populate();
         status.SelectedIndex = 0;
+    }
+
+    // La última búsqueda se conserva al cambiar de sección.
+    private string studyTerms = "";
+    private int studyFilter;
+    private bool studyNewest;
+    private (int Total, List<Study> Studies)? studyResults;
+    private CancellationTokenSource? studySearch;
+
+    private Border StudySearch()
+    {
+        var search = new StackPanel();
+        var query = Input(studyTerms, "Términos de búsqueda");
+        query.MaxLength = EuropePmcClient.MaxQuery;
+        var find = Action("Buscar estudios", () => { }, true, "");
+        find.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(find, Dock.Right);
+        var row = new DockPanel { LastChildFill = true };
+        row.Children.Add(find);
+        row.Children.Add(query);
+        Add(search, Field("Buscar estudios (Europe PMC, incluye PubMed)", row), 8);
+
+        var filter = Choice(["Todos los estudios", "Revisiones y metaanálisis", "Ensayos clínicos"], "Tipo de estudio");
+        filter.SelectedIndex = studyFilter;
+        var order = Choice(["Más relevantes", "Más recientes"], "Orden");
+        order.SelectedIndex = studyNewest ? 1 : 0;
+        var columns = Columns();
+        Place(columns, Field("Tipo de estudio", filter), 0);
+        Place(columns, Field("Orden", order), 2);
+        Add(search, columns, 6);
+        Add(search, Text("Los términos se envían a Europe PMC (EMBL-EBI). No se envía nada de tu cuaderno. Mejor en inglés: " +
+            "«crohn ustekinumab», «ulcerative colitis diet».", 12, Muted), 6);
+        var external = new WrapPanel();
+        Add(external, Action("Abrir en PubMed", () =>
+        {
+            var value = query.Text.Trim();
+            OpenSource(value.Length == 0 ? "https://pubmed.ncbi.nlm.nih.gov/" :
+                $"https://pubmed.ncbi.nlm.nih.gov/?term={Uri.EscapeDataString(value)}");
+        }), 8);
+        Add(search, external, 8);
+        var status = Text("", 13, Accent);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        Add(search, status, 6);
+        var results = new StackPanel();
+        Add(search, results);
+
+        void Show()
+        {
+            results.Children.Clear();
+            if (studyResults is not { } found) return;
+            status.Text = found.Studies.Count == 0 ? "No hay estudios con resumen para esa búsqueda."
+                : $"{found.Studies.Count} de {found.Total:N0} estudios con resumen.";
+            foreach (var study in found.Studies)
+            {
+                var card = new StackPanel();
+                Add(card, Text($"{study.Kind} · {study.Year}", 13, Accent, true), 3);
+                Add(card, Text(study.Title, 16, Ink, true), 4);
+                if (study.Citation.Length > 0) Add(card, Text(study.Citation, 12, Muted), 6);
+                var excerpt = study.Abstract.Length > 420 ? study.Abstract[..420].TrimEnd() + "…" : study.Abstract;
+                Add(card, Text(excerpt, 13), 8);
+                var actions = new WrapPanel();
+                Add(actions, Action("Leer fuente", () => OpenSource(study.Link)), 8);
+                Add(actions, Action("Preguntar a la IA", () => AskAboutStudy(study, false)), 8);
+                Add(actions, Action("Análisis a fondo", () => AskAboutStudy(study, true)), 8);
+                Add(card, actions);
+                var item = Card(card);
+                item.Background = Rail;
+                Add(results, item, 8);
+            }
+        }
+
+        async void Run()
+        {
+            var terms = query.Text.Trim();
+            if (terms.Length == 0) { status.Text = "Escribe qué quieres buscar."; return; }
+            studySearch?.Cancel();
+            using var request = new CancellationTokenSource();
+            studySearch = request;
+            studyTerms = terms;
+            studyFilter = Math.Max(0, filter.SelectedIndex);
+            studyNewest = order.SelectedIndex == 1;
+            find.IsEnabled = false;
+            status.Text = "Buscando…";
+            try
+            {
+                studyResults = await EuropePmcClient.Default.SearchAsync(terms, (StudyFilter)studyFilter, studyNewest, request.Token);
+                Show();
+            }
+            catch (OperationCanceledException) { if (!request.IsCancellationRequested) status.Text = "Europe PMC tardó demasiado."; }
+            catch (HttpRequestException) { status.Text = "No se pudo conectar con Europe PMC. Revisa tu conexión."; }
+            catch (InvalidOperationException ex) { status.Text = ex.Message; }
+            finally
+            {
+                if (ReferenceEquals(studySearch, request)) studySearch = null;
+                find.IsEnabled = true;
+            }
+        }
+
+        find.Click += (_, _) => Run();
+        query.KeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Enter) return;
+            e.Handled = true;
+            if (find.IsEnabled) Run();
+        };
+        Show();
+        return Card(search);
     }
 
     private void EditTopic(Topic? previous)

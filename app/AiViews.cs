@@ -35,6 +35,8 @@ internal sealed partial class MainWindow
     private TextBox? aiComposer;
     private bool applyingDraft;
     private bool applyingList;
+    // «Análisis a fondo» vale para una sola pregunta: se apaga al recibir la respuesta para no gastar de más sin querer.
+    private bool deepNext;
 
     private Border CreateAiAside()
     {
@@ -112,6 +114,15 @@ internal sealed partial class MainWindow
             if (!applyingDraft) chat.Draft = question.Text;
         };
         Add(footer, composer, 7);
+        var deep = new CheckBox
+        {
+            Content = Text("Análisis a fondo · más lento, hasta ~0,6 céntimos", 12, Muted), Foreground = Ink,
+            ToolTip = "Solo para la próxima pregunta: la IA razona más (diseño, muestra, sesgos y nivel de evidencia)."
+        };
+        AutomationProperties.SetName(deep, "Análisis a fondo");
+        deep.Checked += (_, _) => deepNext = true;
+        deep.Unchecked += (_, _) => deepNext = false;
+        Add(footer, deep, 7);
         var transfer = Action("Continuar en nueva conversación", () => CreateThread(true), true);
         Add(footer, transfer, 5);
         var status = Text("", 12, Accent);
@@ -158,6 +169,9 @@ internal sealed partial class MainWindow
             restart.IsEnabled = chat.Available && !busyHere && (thread.Turns.Count > 0 || chat.Threads.Count > 1);
             newThread.IsEnabled = chat.Available;
             composer.Visibility = isClosed ? Visibility.Collapsed : Visibility.Visible;
+            deep.Visibility = composer.Visibility;
+            deep.IsEnabled = chat.Available && !busyHere;
+            deep.IsChecked = deepNext;
             transfer.Visibility = isClosed ? Visibility.Visible : Visibility.Collapsed;
             var percent = Math.Min(100, AiThreadContext.Size(thread) * 100L / AiThreadContext.Budget);
             contextLabel.Text = isClosed ? "Cerrada" : $"Contexto {percent}%";
@@ -168,7 +182,7 @@ internal sealed partial class MainWindow
             rows.Children.Clear();
             if (thread.Context is not null) Add(rows, ChatMessage("Resumen de la conversación anterior", FormatAiText(thread.Context), Tint), 10);
             if (thread.Turns.Count == 0 && !isClosed)
-                Add(rows, Text("Puedes pegar un resumen de PubMed y pedir una explicación en español.", 14, Muted), 12);
+                Add(rows, Text("Busca estudios en I+D y pulsa «Preguntar a la IA», o pega un resumen de PubMed y pide una explicación en español.", 14, Muted), 12);
             if (thread.Turns.Count > chat.VisibleTurns)
                 Add(rows, Action("Ver preguntas anteriores", () =>
                 {
@@ -321,6 +335,29 @@ internal sealed partial class MainWindow
         if (aiComposer is not null) aiComposer.CaretIndex = aiComposer.Text.Length;
     }
 
+    /// <summary>Lleva un estudio de Europe PMC a la IA: en una conversación nueva si la actual ya tiene preguntas o texto.</summary>
+    private void AskAboutStudy(Study study, bool deep)
+    {
+        if (!chat.Available) return;
+        if (aiRequest is not null && ReferenceEquals(requesting, chat) && requestingThread == chat.Selected)
+        {
+            chat.Messages[chat.Selected] = "Espera a que termine la consulta en curso.";
+            updateAiPanel?.Invoke(false);
+            return;
+        }
+        if (chat.Thread.Turns.Count > 0 || chat.Thread.Summary is not null || chat.Draft.Trim().Length > 0)
+        {
+            var previous = chat.Selected;
+            CreateThread(false);
+            if (chat.Selected == previous) return; // no se pudo crear: no se pisa lo que había escrito
+        }
+        chat.Draft = study.Prompt(brief: !deep);
+        deepNext = deep;
+        updateAiPanel?.Invoke(false);
+        aiComposer?.Focus();
+        if (aiComposer is not null) aiComposer.CaretIndex = 0;
+    }
+
     private async void SendAi()
     {
         if (aiRequest is not null || !chat.Available) return;
@@ -365,7 +402,8 @@ internal sealed partial class MainWindow
             return;
         }
         current.Draft = "";
-        current.Messages[thread.Id] = "Esperando respuesta…";
+        var deep = deepNext;
+        current.Messages[thread.Id] = deep ? "Analizando a fondo… puede tardar un par de minutos." : "Esperando respuesta…";
         requesting = current;
         requestingThread = thread.Id;
         using var request = new CancellationTokenSource();
@@ -374,8 +412,9 @@ internal sealed partial class MainWindow
         var answered = false;
         try
         {
-            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, request.Token);
+            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token);
             answered = true;
+            deepNext = false;
             var completed = pending with { Turns = [.. pending.Turns.SkipLast(1), turn with { Answer = answer }], Updated = DateTimeOffset.UtcNow };
             if (AiThreadContext.Size(completed) >= AiThreadContext.Budget)
             {

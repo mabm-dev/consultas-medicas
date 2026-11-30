@@ -109,6 +109,10 @@ internal sealed class OpenRouterClient(HttpClient http)
 {
     private static readonly Uri Endpoint = new("https://openrouter.ai/api/v1/chat/completions");
     internal const string ReasoningEffort = "low";
+    // «Análisis a fondo»: razona más y deja sitio para ello (el razonamiento cuenta dentro de max_tokens).
+    internal const string DeepReasoningEffort = "high";
+    internal const int MaxTokens = 2400;
+    internal const int DeepMaxTokens = 8000;
     private const string Instructions = """
         Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
         qué encontraron, a quién estudiaron y cuáles son sus límites. Conserva números y unidades.
@@ -122,7 +126,7 @@ internal sealed class OpenRouterClient(HttpClient http)
         AllowAutoRedirect = false
     })
     {
-        Timeout = TimeSpan.FromSeconds(90),
+        Timeout = TimeSpan.FromSeconds(240),
         MaxResponseContentBufferSize = 2 * 1024 * 1024
     });
 
@@ -130,7 +134,11 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal static bool ValidModel(string model) => model.Length is > 2 and <= 150 && model.Contains('/') &&
         model.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or ':' or '.' or '+' or '@');
 
-    internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation)
+    internal Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation) =>
+        AskAsync(key, model, history, question, false, cancellation);
+
+    internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, bool deep,
+        CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -138,12 +146,12 @@ internal sealed class OpenRouterClient(HttpClient http)
         {
             model,
             messages = new[] { new AiMessage("system", Instructions) }.Concat(history).Append(new AiMessage("user", question)),
-            max_tokens = 2400,
+            max_tokens = deep ? DeepMaxTokens : MaxTokens,
             stream = false,
             // Primero el proveedor más barato; si falla, OpenRouter pasa al siguiente por precio.
             provider = new { sort = "price" },
             // Razonamiento corto: se cobra como salida. "low" conserva algo de análisis para leer estudios.
-            reasoning = new { effort = ReasoningEffort }
+            reasoning = new { effort = deep ? DeepReasoningEffort : ReasoningEffort }
         }, options: new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var response = await http.SendAsync(request, cancellation);
         var json = await response.Content.ReadAsStringAsync(cancellation);

@@ -131,6 +131,17 @@ internal static class Verify
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bitmap));
             using (var file = File.Create(preview)) png.Save(file);
+            window.ShowDemoForVerification("I+D");
+            Layout();
+            var research = Visuals((DependencyObject)window.Content).ToArray();
+            if (!research.OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Buscar estudios") ||
+                !research.OfType<CheckBox>().Any(b => AutomationProperties.GetName(b) == "Análisis a fondo"))
+                throw new InvalidOperationException("The study search or the deep analysis option is missing.");
+            var researchBitmap = new RenderTargetBitmap(1160, 790, 96, 96, PixelFormats.Pbgra32);
+            researchBitmap.Render((Visual)window.Content);
+            var researchPng = new PngBitmapEncoder();
+            researchPng.Frames.Add(BitmapFrame.Create(researchBitmap));
+            using (var file = File.Create(Path.ChangeExtension(preview, ".research.png"))) researchPng.Save(file);
             window.Close();
             app.Shutdown();
 
@@ -206,9 +217,11 @@ internal static class Verify
                 using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellation));
                 var payload = json.RootElement;
                 var messages = payload.GetProperty("messages");
+                var deep = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString() == "fondo";
                 if (payload.GetProperty("model").GetString() != AiSettings.DefaultModel ||
                     payload.GetProperty("provider").GetProperty("sort").GetString() != "price" ||
-                    payload.GetProperty("reasoning").GetProperty("effort").GetString() != "low" ||
+                    payload.GetProperty("reasoning").GetProperty("effort").GetString() != (deep ? "high" : "low") ||
+                    payload.GetProperty("max_tokens").GetInt32() != (deep ? OpenRouterClient.DeepMaxTokens : OpenRouterClient.MaxTokens) ||
                     messages[0].GetProperty("role").GetString() != "system" ||
                     messages[1].GetProperty("content").GetString() != "¿Qué se estudió?")
                     throw new InvalidOperationException("The OpenRouter payload had the wrong conversation.");
@@ -222,6 +235,9 @@ internal static class Verify
             var history = AiThreadContext.Messages(conversation);
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "Continúa", default).GetAwaiter().GetResult() != "Respuesta de prueba.")
                 throw new InvalidOperationException("OpenRouter response parsing failed.");
+            if (client.AskAsync(key, AiSettings.DefaultModel, history, "fondo", true, default).GetAwaiter().GetResult() != "Respuesta de prueba.")
+                throw new InvalidOperationException("The deep analysis request was not sent as expected.");
+            VerifyEuropePmc();
             try
             {
                 client.AskAsync(key, AiSettings.DefaultModel, history, "límite", default).GetAwaiter().GetResult();
@@ -239,6 +255,28 @@ internal static class Verify
                 Directory.Delete(folder);
             }
         }
+    }
+
+    private static void VerifyEuropePmc()
+    {
+        if (EuropePmcClient.Query(" crohn diet ", StudyFilter.Reviews) !=
+            "(crohn diet) AND HAS_ABSTRACT:y AND (PUB_TYPE:\"review\" OR PUB_TYPE:\"systematic-review\" OR PUB_TYPE:\"meta-analysis\")")
+            throw new InvalidOperationException("The Europe PMC query was built incorrectly.");
+        using var sample = JsonDocument.Parse("""
+            {"id":"1","source":"MED","pmid":"123","doi":"10.1/x","title":"A <i>trial</i> of diet","authorString":"Doe J, Roe R.",
+             "pubYear":"2025","journalInfo":{"journal":{"title":"Gut"}},
+             "pubTypeList":{"pubType":["Journal Article","Randomized Controlled Trial"]},
+             "abstractText":"<h4>Background</h4>Diet matters &amp; helps.<h4>Results</h4>It worked."}
+            """);
+        var study = EuropePmcClient.Read(sample.RootElement)
+            ?? throw new InvalidOperationException("A Europe PMC result with an abstract was ignored.");
+        if (study.Title != "A trial of diet" || study.Kind != "Ensayo aleatorizado" || study.Link != "https://pubmed.ncbi.nlm.nih.gov/123/" ||
+            study.Citation != "Doe J, Roe R. · Gut · 2025" || study.Abstract != "Background: Diet matters & helps.\nResults: It worked." ||
+            !study.Prompt(true).Contains("Resumen original:\nBackground: Diet matters") || !study.Prompt(false).StartsWith("Analiza a fondo"))
+            throw new InvalidOperationException("The Europe PMC result was read incorrectly.");
+        using var noAbstract = JsonDocument.Parse("""{"title":"Sin resumen"}""");
+        if (EuropePmcClient.Read(noAbstract.RootElement) is not null)
+            throw new InvalidOperationException("A result without an abstract was offered to the AI.");
     }
 
     private sealed class AiHttpStub(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handle) : HttpMessageHandler

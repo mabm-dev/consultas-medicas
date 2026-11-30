@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.6.0 · 30 de noviembre de 2026
+
+- Búsqueda de estudios en I+D con Europe PMC (incluye PubMed): resumen original, autores, revista, año y tipo de estudio, con filtros por revisiones y metaanálisis o ensayos clínicos.
+- «Preguntar a la IA» desde un estudio abre una conversación nueva con su resumen real, para que la IA no invente datos ni citas.
+- Casilla «Análisis a fondo» para una sola pregunta: más razonamiento (diseño, muestra, sesgos y nivel de evidencia) y respuestas más largas.
+
 ## Windows 1.5.2 · 30 de noviembre de 2026
 
 - La Consulta a la IA pide un razonamiento corto (`reasoning.effort = low`). El razonamiento se cobra como salida; `low` abarata cada respuesta y conserva algo de análisis para leer estudios.

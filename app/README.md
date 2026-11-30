@@ -25,6 +25,10 @@ El panel derecho aparece al abrir un cuaderno. Usa la conexión de IA preparada 
 
 Cada enfermedad tiene su propia lista de conversaciones. Las preguntas y respuestas quedan cifradas en el equipo y se conservan al cerrar. Cada envío comparte el texto de la pregunta y el contexto de la conversación seleccionada con OpenRouter, y puede consumir créditos. En **Avances → Preguntar a la IA** se prepara un borrador para que pegues el resumen del estudio antes de enviarlo. Los archivos e informes permanecen en el cuaderno.
 
+**Buscar estudios.** En **I+D → Buscar estudios** la app busca en Europe PMC (que incluye PubMed) y trae el resumen original de cada estudio, con autores, revista, año y tipo (revisión, ensayo, caso clínico…). Puedes filtrar por revisiones y metaanálisis o por ensayos clínicos. **Preguntar a la IA** abre una conversación nueva con el resumen ya escrito, para que la IA explique el estudio real y no lo invente. Los términos de búsqueda se envían a Europe PMC (EMBL-EBI); nada del cuaderno sale del equipo.
+
+**Análisis a fondo.** Debajo del cuadro de la pregunta hay una casilla para que la próxima respuesta razone más: diseño, muestra, sesgos y nivel de evidencia. Tarda más y cuesta algo más (hasta unos 0,6 céntimos), y se desmarca sola después de la respuesta. Las preguntas normales usan un razonamiento corto, que es más barato.
+
 Al llenar el presupuesto de contexto del panel o alcanzar el límite indicado por el modelo, la conversación se cierra en modo lectura. **Continuar en nueva conversación** abre otro hilo con un resumen local de extractos como punto de partida. El historial permanece disponible en la lista superior.
 
 La exportación ZIP del cuaderno contiene el historial clínico y de investigación. La configuración de OpenRouter y las conversaciones de IA se guardan aparte del ZIP.
