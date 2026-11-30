@@ -111,7 +111,9 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal const string ReasoningEffort = "low";
     // «Análisis a fondo»: razona más y deja sitio para ello (el razonamiento cuenta dentro de max_tokens).
     internal const string DeepReasoningEffort = "high";
-    internal const int MaxTokens = 2400;
+    // El razonamiento cuenta dentro de max_tokens: con 2.400 las explicaciones de un estudio se quedaban a medias.
+    internal const int MaxTokens = 4000;
+    internal const string CutNote = "[Respuesta cortada: el modelo llegó al límite de longitud. Pide «continúa» o una versión más breve.]";
     internal const int DeepMaxTokens = 8000;
     private const string Instructions = """
         Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
@@ -179,9 +181,12 @@ internal sealed class OpenRouterClient(HttpClient http)
                     if (IsContextError(400, itemError.GetRawText())) throw new AiContextException();
                     throw new InvalidOperationException("El proveedor interrumpió la respuesta. Puedes intentar con otro modelo.");
                 }
+                var cut = answer.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String &&
+                    finish.GetString() == "length";
                 if (answer.TryGetProperty("message", out var message) && message.TryGetProperty("content", out var content) &&
                     content.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(content.GetString()))
-                    return content.GetString()!.Trim();
+                    return content.GetString()!.Trim() + (cut ? "\n\n" + CutNote : "");
+                if (cut) throw new InvalidOperationException("El modelo gastó todo el espacio razonando y no llegó a responder. Prueba sin «Análisis a fondo» o con una pregunta más concreta.");
             }
         }
         catch (JsonException)

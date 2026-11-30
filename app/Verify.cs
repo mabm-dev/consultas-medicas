@@ -228,6 +228,7 @@ internal static class Verify
                 return messages[messages.GetArrayLength() - 1].GetProperty("content").GetString() switch
                 {
                     "límite" => Reply(HttpStatusCode.BadRequest, """{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}"""),
+                    "cortada" => Reply(HttpStatusCode.OK, """{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"Qué tasas"}}]}"""),
                     _ => Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Respuesta de prueba."}}]}""")
                 };
             }));
@@ -237,6 +238,9 @@ internal static class Verify
                 throw new InvalidOperationException("OpenRouter response parsing failed.");
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "fondo", true, default).GetAwaiter().GetResult() != "Respuesta de prueba.")
                 throw new InvalidOperationException("The deep analysis request was not sent as expected.");
+            if (client.AskAsync(key, AiSettings.DefaultModel, history, "cortada", default).GetAwaiter().GetResult() !=
+                "Qué tasas\n\n" + OpenRouterClient.CutNote)
+                throw new InvalidOperationException("A truncated answer was shown as if it were complete.");
             VerifyEuropePmc();
             try
             {
@@ -266,12 +270,12 @@ internal static class Verify
             {"id":"1","source":"MED","pmid":"123","doi":"10.1/x","title":"A <i>trial</i> of diet","authorString":"Doe J, Roe R.",
              "pubYear":"2025","journalInfo":{"journal":{"title":"Gut"}},
              "pubTypeList":{"pubType":["Journal Article","Randomized Controlled Trial"]},
-             "abstractText":"<h4>Background</h4>Diet matters &amp; helps.<h4>Results</h4>It worked."}
+             "abstractText":"<h4>Background</h4>Diet matters &amp; helps.<h4>Results</h4>It <b>worked</b> (<i>P</i><0.017], n=40 <sub>1</sub>)."}
             """);
         var study = EuropePmcClient.Read(sample.RootElement)
             ?? throw new InvalidOperationException("A Europe PMC result with an abstract was ignored.");
         if (study.Title != "A trial of diet" || study.Kind != "Ensayo aleatorizado" || study.Link != "https://pubmed.ncbi.nlm.nih.gov/123/" ||
-            study.Citation != "Doe J, Roe R. · Gut · 2025" || study.Abstract != "Background: Diet matters & helps.\nResults: It worked." ||
+            study.Citation != "Doe J, Roe R. · Gut · 2025" || study.Abstract != "Background: Diet matters & helps.\nResults: It worked (P<0.017], n=40 1)." ||
             !study.Prompt(true).Contains("Resumen original:\nBackground: Diet matters") || !study.Prompt(false).StartsWith("Analiza a fondo"))
             throw new InvalidOperationException("The Europe PMC result was read incorrectly.");
         using var noAbstract = JsonDocument.Parse("""{"title":"Sin resumen"}""");

@@ -16,6 +16,7 @@ internal sealed record Study(string Title, string Authors, string Journal, strin
             ? "Explícame este estudio en español sencillo. Dime qué investigaron, a quién estudiaron, qué encontraron y qué límites tiene."
             : "Analiza a fondo este estudio. Valora el diseño, el tamaño y tipo de muestra, los resultados con sus números, " +
               "el nivel de evidencia y los sesgos o límites. Di qué aporta a una persona con enfermedad inflamatoria intestinal y qué no.") +
+        " El resumen original completo está abajo: no hace falta abrir el enlace." +
         $"\n\n{Title}\n{Citation}\nTipo: {Kind}\n{Link}\n\nResumen original:\n{Abstract}";
 }
 
@@ -105,7 +106,9 @@ internal sealed class EuropePmcClient(HttpClient http)
     private static string Plain(string html)
     {
         var text = Regex.Replace(html, "<h4>(.*?)</h4>", "\n$1: ", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, "<[^>]+>", "");
+        // Solo etiquetas reales (letra tras «<», sin otro «<» dentro): los resúmenes traen «P<0.017» o «<41.2 g/L»,
+        // y un «<[^>]+>» se comía todo el texto hasta la siguiente etiqueta.
+        text = Regex.Replace(text, "</?[A-Za-z][A-Za-z0-9]*(\\s[^<>]*)?/?>", "");
         text = WebUtility.HtmlDecode(text);
         text = Regex.Replace(text, "[ \t]+", " ");
         return Regex.Replace(text, "\n{2,}", "\n").Trim();

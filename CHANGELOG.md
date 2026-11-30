@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.6.1 · 30 de noviembre de 2026
+
+- Corrige los resúmenes de Europe PMC: un «P<0.017» se tomaba por una etiqueta HTML y se perdía el texto hasta la siguiente, con frases y datos cortados. Ahora llega el resumen completo.
+- Las respuestas normales pueden ocupar hasta 4.000 tokens (antes 2.400, que se quedaban cortos al contar el razonamiento). Si el modelo llega al límite, la respuesta lo dice en lugar de acabar a media frase.
+- El borrador de un estudio aclara que el resumen completo va incluido, para que la IA no pida abrir el enlace.
+
 ## Windows 1.6.0 · 30 de noviembre de 2026
 
 - Búsqueda de estudios en I+D con Europe PMC (incluye PubMed): resumen original, autores, revista, año y tipo de estudio, con filtros por revisiones y metaanálisis o ensayos clínicos.
