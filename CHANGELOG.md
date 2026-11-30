@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.9.0 · 30 de noviembre de 2026
+
+- Se retira el «Análisis a fondo»: todas las preguntas usan el modo normal.
+- Si se acaba el saldo, se alcanza el límite de gasto o la clave deja de valer, la app dice «La IA no está disponible ahora mismo. Consulta con el administrador.»
+- La app ya no muestra precios.
+
 ## Windows 1.8.0 · 30 de noviembre de 2026
 
 - Cada enfermedad nueva tiene su propio contexto para la IA. Al crear un cuaderno, la IA redacta en segundo plano de qué enfermedad se trata, qué pruebas se siguen, qué temas de investigación interesan y con qué especialistas; los cuadernos creados antes lo generan en su primera consulta.

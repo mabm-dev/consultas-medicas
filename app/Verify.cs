@@ -137,8 +137,9 @@ internal static class Verify
             Layout();
             var research = Visuals((DependencyObject)window.Content).ToArray();
             if (!research.OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Buscar estudios") ||
-                !research.OfType<CheckBox>().Any(b => AutomationProperties.GetName(b) == "Análisis a fondo"))
-                throw new InvalidOperationException("The study search or the deep analysis option is missing.");
+                research.OfType<CheckBox>().Any(b => AutomationProperties.GetName(b) == "Análisis a fondo") ||
+                research.OfType<TextBlock>().Any(t => t.Text.Contains("céntimo")))
+                throw new InvalidOperationException("The study search is missing, or the removed deep analysis or a price is still shown.");
             var researchBitmap = new RenderTargetBitmap(1160, 790, 96, 96, PixelFormats.Pbgra32);
             researchBitmap.Render((Visual)window.Content);
             var researchPng = new PngBitmapEncoder();
@@ -220,7 +221,6 @@ internal static class Verify
                 var payload = json.RootElement;
                 var messages = payload.GetProperty("messages");
                 var last = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!;
-                var deep = last == "fondo";
                 if (last.StartsWith("Voy a crear", StringComparison.Ordinal))
                     return messages.GetArrayLength() != 2 ? throw new InvalidOperationException("A notebook brief request carried a conversation.")
                         : last.Contains("«Inventada»")
@@ -228,8 +228,8 @@ internal static class Verify
                             : Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Este chat pertenece al cuaderno «Migraña»: **migraña**, un tipo de cefalea primaria. Sirve para seguir diarios de crisis y leer estudios sobre tratamientos preventivos con neurología."}}]}""");
                 if (payload.GetProperty("model").GetString() != AiSettings.DefaultModel ||
                     payload.GetProperty("provider").GetProperty("sort").GetString() != "price" ||
-                    payload.GetProperty("reasoning").GetProperty("effort").GetString() != (deep ? "high" : "low") ||
-                    payload.GetProperty("max_tokens").GetInt32() != (deep ? OpenRouterClient.DeepMaxTokens : OpenRouterClient.MaxTokens) ||
+                    payload.GetProperty("reasoning").GetProperty("effort").GetString() != "low" ||
+                    payload.GetProperty("max_tokens").GetInt32() != OpenRouterClient.MaxTokens ||
                     messages[0].GetProperty("role").GetString() != "system" ||
                     messages[1].GetProperty("content").GetString() != "¿Qué se estudió?")
                     throw new InvalidOperationException("The OpenRouter payload had the wrong conversation.");
@@ -238,6 +238,9 @@ internal static class Verify
                     "límite" => Reply(HttpStatusCode.BadRequest, """{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}"""),
                     "cuaderno" when !messages[0].GetProperty("content").GetString()!.Contains("enfermedad inflamatoria intestinal") =>
                         throw new InvalidOperationException("The notebook brief was not sent in the system prompt."),
+                    "saldo 401" => Reply(HttpStatusCode.Unauthorized, """{"error":{"code":401,"message":"No auth"}}"""),
+                    "saldo 402" => Reply(HttpStatusCode.PaymentRequired, """{"error":{"code":402,"message":"Insufficient credits"}}"""),
+                    "saldo 403" => Reply(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"Key limit exceeded"}}"""),
                     "cortada" => Reply(HttpStatusCode.OK, """{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"Qué tasas"}}]}"""),
                     _ => Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Respuesta de prueba."}}]}""")
                 };
@@ -246,12 +249,17 @@ internal static class Verify
             var history = AiThreadContext.Messages(conversation);
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "Continúa", default).GetAwaiter().GetResult() != "Respuesta de prueba.")
                 throw new InvalidOperationException("OpenRouter response parsing failed.");
-            if (client.AskAsync(key, AiSettings.DefaultModel, history, "fondo", true, default).GetAwaiter().GetResult() != "Respuesta de prueba.")
-                throw new InvalidOperationException("The deep analysis request was not sent as expected.");
+            foreach (var status in new[] { "401", "402", "403" })
+                try
+                {
+                    client.AskAsync(key, AiSettings.DefaultModel, history, "saldo " + status, default).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("A credit or key error was ignored.");
+                }
+                catch (InvalidOperationException ex) when (ex.Message == OpenRouterClient.AdminNote) { }
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "cortada", default).GetAwaiter().GetResult() !=
                 "Qué tasas\n\n" + OpenRouterClient.CutNote)
                 throw new InvalidOperationException("A truncated answer was shown as if it were complete.");
-            if (client.AskAsync(key, AiSettings.DefaultModel, history, "cuaderno", false, default, HealthArea.Crohn.AiBrief)
+            if (client.AskAsync(key, AiSettings.DefaultModel, history, "cuaderno", default, HealthArea.Crohn.AiBrief)
                     .GetAwaiter().GetResult() != "Respuesta de prueba.")
                 throw new InvalidOperationException("The notebook request failed.");
             // Cada enfermedad nueva genera su propio contexto; se guarda cifrado y sustituye al genérico.
@@ -333,7 +341,7 @@ internal static class Verify
             ?? throw new InvalidOperationException("A Europe PMC result with an abstract was ignored.");
         if (study.Title != "A trial of diet" || study.Kind != "Ensayo aleatorizado" || study.Link != "https://pubmed.ncbi.nlm.nih.gov/123/" ||
             study.Citation != "Doe J, Roe R. · Gut · 2025" || study.Abstract != "Background: Diet matters & helps.\nResults: It worked (P<0.017], n=40 1)." ||
-            !study.Prompt(true).Contains("Resumen original:\nBackground: Diet matters") || !study.Prompt(false).StartsWith("Analiza a fondo"))
+            !study.Prompt().Contains("Resumen original:\nBackground: Diet matters") || !study.Prompt().StartsWith("Explícame este estudio"))
             throw new InvalidOperationException("The Europe PMC result was read incorrectly.");
         using var noAbstract = JsonDocument.Parse("""{"title":"Sin resumen"}""");
         if (EuropePmcClient.Read(noAbstract.RootElement) is not null)

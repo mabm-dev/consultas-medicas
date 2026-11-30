@@ -119,12 +119,10 @@ internal sealed class OpenRouterClient(HttpClient http)
 {
     private static readonly Uri Endpoint = new("https://openrouter.ai/api/v1/chat/completions");
     internal const string ReasoningEffort = "low";
-    // «Análisis a fondo»: razona más y deja sitio para ello (el razonamiento cuenta dentro de max_tokens).
-    internal const string DeepReasoningEffort = "high";
     // El razonamiento cuenta dentro de max_tokens: con 2.400 las explicaciones de un estudio se quedaban a medias.
     internal const int MaxTokens = 4000;
+    internal const string AdminNote = "La IA no está disponible ahora mismo. Consulta con el administrador.";
     internal const string CutNote = "[Respuesta cortada: el modelo llegó al límite de longitud. Pide «continúa» o una versión más breve.]";
-    internal const int DeepMaxTokens = 8000;
     private const string Instructions = """
         Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
         qué encontraron, a quién estudiaron y cuáles son sus límites. Conserva números y unidades.
@@ -147,8 +145,6 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal static bool ValidModel(string model) => model.Length is > 2 and <= 150 && model.Contains('/') &&
         model.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or ':' or '.' or '+' or '@');
 
-    internal Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation) =>
-        AskAsync(key, model, history, question, false, cancellation);
 
     /// <summary>La petición para que la IA redacte el contexto de un cuaderno nuevo, con el de EII-Chron como modelo.</summary>
     internal static string BriefRequest(string notebook) =>
@@ -170,13 +166,13 @@ internal sealed class OpenRouterClient(HttpClient http)
     }
 
     internal async Task<string?> WriteBriefAsync(string key, string model, string notebook, CancellationToken cancellation) =>
-        CleanBrief(await AskAsync(key, model, [], BriefRequest(notebook), false, cancellation));
+        CleanBrief(await AskAsync(key, model, [], BriefRequest(notebook), cancellation));
 
     /// <summary>Las instrucciones fijas y, si hay cuaderno, de qué enfermedad hablamos y para qué sirve el chat.</summary>
     internal static string SystemPrompt(string? brief) =>
         string.IsNullOrWhiteSpace(brief) ? Instructions : Instructions + "\n" + brief.Trim();
 
-    internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, bool deep,
+    internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question,
         CancellationToken cancellation, string? brief = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
@@ -185,12 +181,12 @@ internal sealed class OpenRouterClient(HttpClient http)
         {
             model,
             messages = new[] { new AiMessage("system", SystemPrompt(brief)) }.Concat(history).Append(new AiMessage("user", question)),
-            max_tokens = deep ? DeepMaxTokens : MaxTokens,
+            max_tokens = MaxTokens,
             stream = false,
             // Primero el proveedor más barato; si falla, OpenRouter pasa al siguiente por precio.
             provider = new { sort = "price" },
             // Razonamiento corto: se cobra como salida. "low" conserva algo de análisis para leer estudios.
-            reasoning = new { effort = deep ? DeepReasoningEffort : ReasoningEffort }
+            reasoning = new { effort = ReasoningEffort }
         }, options: new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var response = await http.SendAsync(request, cancellation);
         var json = await response.Content.ReadAsStringAsync(cancellation);
@@ -223,7 +219,7 @@ internal sealed class OpenRouterClient(HttpClient http)
                 if (answer.TryGetProperty("message", out var message) && message.TryGetProperty("content", out var content) &&
                     content.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(content.GetString()))
                     return content.GetString()!.Trim() + (cut ? "\n\n" + CutNote : "");
-                if (cut) throw new InvalidOperationException("El modelo gastó todo el espacio razonando y no llegó a responder. Prueba sin «Análisis a fondo» o con una pregunta más concreta.");
+                if (cut) throw new InvalidOperationException("El modelo gastó todo el espacio razonando y no llegó a responder. Prueba con una pregunta más concreta.");
             }
         }
         catch (JsonException)
@@ -247,9 +243,8 @@ internal sealed class OpenRouterClient(HttpClient http)
     private static string ErrorText(int status) => status switch
     {
         400 or 404 or 422 => "OpenRouter no pudo aceptar la solicitud. Revisa el identificador del modelo y su disponibilidad.",
-        401 => "OpenRouter rechazó la clave. Revisa que esté activa y bien copiada.",
-        402 => "La cuenta o la clave alcanzó el límite de crédito de OpenRouter.",
-        403 => "OpenRouter no autorizó la solicitud. Revisa los permisos y límites de la clave.",
+        // Saldo agotado, límite de gasto o clave no válida: no lo puede arreglar quien usa la app.
+        401 or 402 or 403 => AdminNote,
         408 => "OpenRouter no respondió a tiempo.",
         413 => "La consulta es demasiado larga para el proveedor.",
         429 => "OpenRouter o el modelo está limitando las solicitudes. Espera antes de repetirla.",

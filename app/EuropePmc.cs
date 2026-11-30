@@ -11,11 +11,8 @@ internal sealed record Study(string Title, string Authors, string Journal, strin
     internal string Citation => string.Join(" · ", new[] { Authors, Journal, Year }.Where(part => part.Length > 0));
 
     /// <summary>El borrador para la IA: la cita y el resumen completo, para que explique el estudio y no lo invente.</summary>
-    internal string Prompt(bool brief) =>
-        (brief
-            ? "Explícame este estudio en español sencillo. Dime qué investigaron, a quién estudiaron, qué encontraron y qué límites tiene."
-            : "Analiza a fondo este estudio. Valora el diseño, el tamaño y tipo de muestra, los resultados con sus números, " +
-              "el nivel de evidencia y los sesgos o límites. Di qué aporta a una persona con enfermedad inflamatoria intestinal y qué no.") +
+    internal string Prompt() =>
+        "Explícame este estudio en español sencillo. Dime qué investigaron, a quién estudiaron, qué encontraron y qué límites tiene." +
         " El resumen original completo está abajo: no hace falta abrir el enlace." +
         $"\n\n{Title}\n{Citation}\nTipo: {Kind}\n{Link}\n\nResumen original:\n{Abstract}";
 }

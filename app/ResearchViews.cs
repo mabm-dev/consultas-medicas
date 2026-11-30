@@ -169,8 +169,7 @@ internal sealed partial class MainWindow
                 Add(card, Text(excerpt, 13), 8);
                 var actions = new WrapPanel();
                 Add(actions, Action("Leer fuente", () => OpenSource(study.Link)), 8);
-                Add(actions, Action("Preguntar a la IA", () => AskAboutStudy(study, false)), 8);
-                Add(actions, Action("Análisis a fondo", () => AskAboutStudy(study, true)), 8);
+                Add(actions, Action("Preguntar a la IA", () => AskAboutStudy(study)), 8);
                 Add(card, actions);
                 var item = Card(card);
                 item.Background = Rail;

@@ -36,8 +36,6 @@ internal sealed partial class MainWindow
     private TextBox? aiComposer;
     private bool applyingDraft;
     private bool applyingList;
-    // «Análisis a fondo» vale para una sola pregunta: se apaga al recibir la respuesta para no gastar de más sin querer.
-    private bool deepNext;
     // Contexto de la IA por cuaderno (ai-briefs.dat). null si no se pudo leer: entonces no se sobrescribe.
     private Dictionary<string, string>? aiBriefs;
 
@@ -195,15 +193,6 @@ internal sealed partial class MainWindow
             if (!applyingDraft) chat.Draft = question.Text;
         };
         Add(footer, composer, 7);
-        var deep = new CheckBox
-        {
-            Content = Text("Análisis a fondo · más lento, hasta ~0,6 céntimos", 12, Muted), Foreground = Ink,
-            ToolTip = "Solo para la próxima pregunta: la IA razona más (diseño, muestra, sesgos y nivel de evidencia)."
-        };
-        AutomationProperties.SetName(deep, "Análisis a fondo");
-        deep.Checked += (_, _) => deepNext = true;
-        deep.Unchecked += (_, _) => deepNext = false;
-        Add(footer, deep, 7);
         var transfer = Action("Continuar en nueva conversación", () => CreateThread(true), true);
         Add(footer, transfer, 5);
         var status = Text("", 12, Accent);
@@ -250,9 +239,6 @@ internal sealed partial class MainWindow
             restart.IsEnabled = chat.Available && !busyHere && (thread.Turns.Count > 0 || chat.Threads.Count > 1);
             newThread.IsEnabled = chat.Available;
             composer.Visibility = isClosed ? Visibility.Collapsed : Visibility.Visible;
-            deep.Visibility = composer.Visibility;
-            deep.IsEnabled = chat.Available && !busyHere;
-            deep.IsChecked = deepNext;
             transfer.Visibility = isClosed ? Visibility.Visible : Visibility.Collapsed;
             var percent = Math.Min(100, AiThreadContext.Size(thread) * 100L / AiThreadContext.Budget);
             contextLabel.Text = isClosed ? "Cerrada" : $"Contexto {percent}%";
@@ -498,7 +484,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>Lleva un estudio de Europe PMC a la IA: en una conversación nueva si la actual ya tiene preguntas o texto.</summary>
-    private void AskAboutStudy(Study study, bool deep)
+    private void AskAboutStudy(Study study)
     {
         if (!chat.Available) return;
         if (aiRequest is not null && ReferenceEquals(requesting, chat) && requestingThread == chat.Selected)
@@ -513,8 +499,7 @@ internal sealed partial class MainWindow
             CreateThread(false);
             if (chat.Selected == previous) return; // no se pudo crear: no se pisa lo que había escrito
         }
-        chat.Draft = study.Prompt(brief: !deep);
-        deepNext = deep;
+        chat.Draft = study.Prompt();
         updateAiPanel?.Invoke(false);
         aiComposer?.Focus();
         if (aiComposer is not null) aiComposer.CaretIndex = 0;
@@ -564,8 +549,7 @@ internal sealed partial class MainWindow
             return;
         }
         current.Draft = "";
-        var deep = deepNext;
-        current.Messages[thread.Id] = deep ? "Analizando a fondo… puede tardar un par de minutos." : "Esperando respuesta…";
+        current.Messages[thread.Id] = "Esperando respuesta…";
         requesting = current;
         requestingThread = thread.Id;
         using var request = new CancellationTokenSource();
@@ -580,12 +564,11 @@ internal sealed partial class MainWindow
                 updateAiPanel?.Invoke(true);
                 try { await EnsureBrief(current.Area, key, request.Token); }
                 catch (Exception) when (!request.IsCancellationRequested) { /* Sigue con el contexto de serie. */ }
-                current.Messages[thread.Id] = deep ? "Analizando a fondo… puede tardar un par de minutos." : "Esperando respuesta…";
+                current.Messages[thread.Id] = "Esperando respuesta…";
                 updateAiPanel?.Invoke(true);
             }
-            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token, BriefFor(current.Area));
+            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, request.Token, BriefFor(current.Area));
             answered = true;
-            deepNext = false;
             var completed = pending with { Turns = [.. pending.Turns.SkipLast(1), turn with { Answer = answer }], Updated = DateTimeOffset.UtcNow };
             if (AiThreadContext.Size(completed) >= AiThreadContext.Budget)
             {
