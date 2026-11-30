@@ -7,6 +7,11 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.5.1 · 30 de noviembre de 2026
+
+- Consulta a la IA con DeepSeek V4.1 Flash en lugar del enrutador automático de OpenRouter, que podía elegir modelos caros en cada pregunta. Las configuraciones guardadas con `openrouter/auto` pasan solas al nuevo modelo.
+- Cada consulta pide primero el proveedor más barato del modelo y pasa al siguiente por precio si falla.
+
 ## Windows 1.5.0 · 30 de noviembre de 2026
 
 - Portada con Hipoacusia, EPOC, EII-Chron y creación de cuadernos propios.
