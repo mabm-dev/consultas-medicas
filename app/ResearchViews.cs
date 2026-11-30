@@ -1,0 +1,272 @@
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace Chron;
+
+internal sealed partial class MainWindow
+{
+    private Guid? selectedAdvanceTopic;
+
+    private void OpenTopicAdvances(Topic topic)
+    {
+        selectedAdvanceTopic = topic.Id;
+        Navigate("Avances");
+    }
+
+    private void ShowAdvances()
+    {
+        var title = Area.Key == HealthArea.Crohn.Key ? "Avances en Crohn" : $"Avances · {Area.Name}";
+        var advancesInArea = Area.Advances;
+        if (advancesInArea.Length == 0)
+        {
+            Heading(title, "Las fuentes seleccionadas para este tema aparecerán aquí.");
+            var empty = new StackPanel();
+            Add(empty, Text("Aún no hay publicaciones en este cuaderno. En I+D puedes guardar tus preguntas y enlaces a fuentes.", 14, Muted), 12);
+            Add(empty, Action("Ir a I+D", () => Navigate("I+D")));
+            Add(content, Card(empty));
+            return;
+        }
+        Heading(title, "Selección de guías y estudios revisada el 29 de noviembre de 2026.");
+        var filter = Choice(new[] { "Todos" }.Concat(advancesInArea.Select(a => a.Type).Distinct()), "Tipo de publicación");
+        var topics = Current.Topics.ToArray();
+        var topicFilter = Choice(new[] { "Todas las preguntas" }.Concat(topics.Select(t => t.Title)), "Pregunta de I+D");
+        var columns = Columns();
+        Place(columns, Field("Tipo de publicación", filter), 0);
+        Place(columns, Field("Pregunta de I+D", topicFilter), 2);
+        Add(content, columns, 14);
+        var results = new StackPanel();
+        Add(content, results);
+        void Populate()
+        {
+            results.Children.Clear();
+            var topic = topicFilter.SelectedIndex > 0 ? topics[topicFilter.SelectedIndex - 1] : null;
+            selectedAdvanceTopic = topic?.Id;
+            if (!demo && topic is not null)
+                Add(results, Action("Editar vínculos de la pregunta", () => EditTopic(topic)), 10);
+            var advances = advancesInArea.Where(a => (filter.SelectedIndex == 0 || a.Type == filter.SelectedItem as string)
+                && (topic is null || topic.AdvanceLinks?.Contains(a.Link) == true)).ToArray();
+            foreach (var advance in advances)
+            {
+                var card = new StackPanel();
+                Add(card, Text($"{advance.Type} · {FormatPublication(advance.Date)}", 13, Accent, true), 4);
+                Add(card, Text(advance.Title, 19, Ink, true), 6);
+                Add(card, Text(advance.Summary), 5);
+                Add(card, Text(advance.Limit, 13, Muted), 12);
+                var links = new WrapPanel();
+                Add(links, Action("Leer fuente", () => OpenSource(advance.Link)), 8);
+                Add(links, Action("Preguntar a la IA", () => AskAboutAdvance(advance)));
+                Add(card, links);
+                Add(results, Card(card), 10);
+            }
+            if (advances.Length == 0) Add(results, Card(Text("No hay publicaciones vinculadas con estos filtros.", 14, Muted)));
+        }
+        topicFilter.SelectedIndex = Array.FindIndex(topics, t => t.Id == selectedAdvanceTopic) + 1;
+        filter.SelectionChanged += (_, _) => Populate();
+        topicFilter.SelectionChanged += (_, _) => Populate();
+        filter.SelectedIndex = 0;
+    }
+
+    private static string FormatPublication(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var date) ? Format(date) : text;
+
+    private void ShowResearch()
+    {
+        Heading("I+D", "Organiza preguntas, guarda fuentes y resume lo que se sabe.");
+        if (!demo) Add(content, Action("Nueva pregunta", () => EditTopic(null), true, "\uE710"), 16);
+        var search = new StackPanel();
+        var query = Input("", "Consulta en PubMed");
+        var row = new DockPanel { LastChildFill = true };
+        var open = Action("Abrir PubMed", () =>
+        {
+            var value = query.Text.Trim();
+            var address = value.Length == 0 ? "https://pubmed.ncbi.nlm.nih.gov/" :
+                $"https://pubmed.ncbi.nlm.nih.gov/?term={Uri.EscapeDataString(value)}";
+            OpenSource(address);
+        });
+        open.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(open, Dock.Right);
+        row.Children.Add(open);
+        row.Children.Add(query);
+        Add(search, Field("Términos de búsqueda generales", row), 5);
+        Add(search, Text("Esta búsqueda abre PubMed en el navegador.", 12, Muted));
+        Add(content, Card(search), 15);
+
+        var status = Choice(new[] { "Todas" }.Concat(ReferenceMaterial.States), "Estado");
+        Add(content, Field("Estado", status), 12);
+        var list = new StackPanel();
+        Add(content, list);
+        void Populate()
+        {
+            list.Children.Clear();
+            foreach (var topic in Current.Topics.Where(t => status.SelectedIndex == 0 || t.Status == status.SelectedItem as string))
+            {
+                var card = new StackPanel();
+                var reviewed = topic.ReviewedOn is DateOnly date ? $" · Revisada el {Format(date)}" : "";
+                Add(card, Text($"{topic.Status}{reviewed}", 13, Accent, true), 3);
+                Add(card, Text(topic.Title, 19, Ink, true), 5);
+                Add(card, Text(topic.Question), 7);
+                if (topic.Findings.Length > 0) Add(card, Text(topic.Findings, 14, Muted), 8);
+                if (!string.IsNullOrWhiteSpace(topic.Population)) Add(card, Text($"Población · {topic.Population}", 13, Muted), 5);
+                if (!string.IsNullOrWhiteSpace(topic.OpenQuestions)) Add(card, Text($"Dudas abiertas · {topic.OpenQuestions}", 13, Muted), 8);
+                var actions = new WrapPanel();
+                if (!demo) Add(actions, Action("Editar ficha", () => EditTopic(topic)), 8);
+                if (topic.Source.Length > 0) Add(actions, Action("Leer fuente", () => OpenSource(topic.Source)), 8);
+                if (Area.Advances.Length > 0) Add(actions, Action("Avances vinculados", () => OpenTopicAdvances(topic)), 8);
+                if (actions.Children.Count > 0) Add(card, actions);
+                Add(list, Card(card), 10);
+            }
+            if (list.Children.Count == 0) Add(list, Card(Text("No hay preguntas en este estado.", 14, Muted)));
+        }
+        status.SelectionChanged += (_, _) => Populate();
+        status.SelectedIndex = 0;
+    }
+
+    private void EditTopic(Topic? previous)
+    {
+        var fields = new StackPanel();
+        var title = Input(previous?.Title ?? "", "Título");
+        var question = Input(previous?.Question ?? "", "Pregunta", true);
+        var status = Choice(ReferenceMaterial.States, "Estado");
+        status.SelectedItem = previous?.Status ?? ReferenceMaterial.States[0];
+        var findings = Input(previous?.Findings ?? "", "Hallazgo y límites", true);
+        var source = Input(previous?.Source ?? "", "Fuente");
+        var date = new DatePicker { SelectedDate = previous?.ReviewedOn?.ToDateTime(TimeOnly.MinValue), MinHeight = 34 };
+        var population = Input(previous?.Population ?? "", "Población estudiada", true);
+        var openQuestions = Input(previous?.OpenQuestions ?? "", "Dudas abiertas", true);
+        Add(fields, Field("Título", title), 8);
+        Add(fields, Field("Pregunta", question), 8);
+        Add(fields, Field("Estado", status), 8);
+        Add(fields, Field("Hallazgo y límites", findings), 8);
+        Add(fields, Field("Población estudiada", population), 8);
+        Add(fields, Field("Dudas abiertas", openQuestions), 8);
+        Add(fields, Field("Fecha de revisión (opcional)", date), 8);
+        Add(fields, Field("Enlace a la fuente (opcional)", source), 8);
+        if (Area.Advances.Length > 0) Add(fields, Text("Vincular publicaciones de Avances", 13, Ink, true), 6);
+        var advanceChoices = Area.Advances.Select(a =>
+        {
+            var box = new CheckBox
+            {
+                IsChecked = previous?.AdvanceLinks?.Contains(a.Link) == true,
+                Content = Text(a.Title), Foreground = Ink
+            };
+            AutomationProperties.SetName(box, a.Title);
+            Add(fields, box, 6);
+            return (a.Link, Box: box);
+        }).ToArray();
+        var deleted = false;
+        var saved = EditDialog(previous is null ? "Nueva pregunta" : "Editar investigación", fields, () =>
+        {
+            if (title.Text.Trim().Length == 0 || question.Text.Trim().Length == 0 || status.SelectedItem is not string state)
+                return "Indica un título, una pregunta y su estado.";
+            var url = source.Text.Trim();
+            if (url.Length > 0 && (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps))
+                return "Introduce un enlace HTTPS a la fuente.";
+            var topic = new Topic(previous?.Id ?? Guid.NewGuid(), title.Text.Trim(), state, question.Text.Trim(), findings.Text.Trim(), url,
+                date.SelectedDate is DateTime day ? DateOnly.FromDateTime(day) : null, population.Text.Trim(), openQuestions.Text.Trim(),
+                advanceChoices.Where(a => a.Box.IsChecked == true).Select(a => a.Link).ToArray());
+            return Commit(() =>
+            {
+                var index = personal.Topics.FindIndex(t => t.Id == topic.Id);
+                if (index >= 0) personal.Topics[index] = topic;
+                else personal.Topics.Add(topic);
+            }) ? null : "No se guardó la ficha.";
+        }, previous is null ? null : () =>
+        {
+            if (MessageBox.Show(this, "¿Eliminar esta ficha de investigación?", "Eliminar ficha",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return false;
+            deleted = Commit(() =>
+            {
+                personal.Topics.RemoveAll(t => t.Id == previous.Id);
+                for (var i = 0; i < personal.Reports.Count; i++)
+                    if (personal.Reports[i].TopicId == previous.Id)
+                        personal.Reports[i] = personal.Reports[i] with { TopicId = null };
+            });
+            return deleted;
+        });
+        if (saved || deleted) Navigate(section);
+    }
+
+    private void ShowConsultation()
+    {
+        Heading("Mi consulta", "Reúne preguntas y elige los resultados que quieres llevar a la visita.");
+        var notes = Input(Current.Consultation, "Preguntas y notas", true);
+        notes.IsReadOnly = demo;
+        Add(content, Card(Field("Preguntas y notas", notes)), 13);
+        if (!demo)
+        {
+            var status = Text("", 13, Muted);
+            Add(content, Action("Guardar notas", () =>
+            {
+                if (Commit(() => personal.Consultation = notes.Text)) status.Text = "Notas guardadas.";
+            }, true), 7);
+            Add(content, status, 13);
+        }
+        var items = Current.Readings.OrderByDescending(r => r.Date).Select(r =>
+        {
+            var report = Current.Reports.Find(item => item.Id == r.ReportId);
+            var details = new List<string>();
+            if (!string.IsNullOrWhiteSpace(r.Range)) details.Add($"Rango del informe: {r.Range}");
+            if (report is not null)
+            {
+                details.Add($"Informe: {report.Title}{(r.Page is int page ? $", pág. {page}" : "")}");
+                if (!string.IsNullOrWhiteSpace(report.Laboratory)) details.Add(report.Laboratory);
+            }
+            return new ConsultationItem("Resultados", $"{Format(r.Date)} · {r.Marker} · {ValueLabel(r)} {r.Unit}", string.Join(" · ", details));
+        }).Concat(Current.Reports.OrderByDescending(r => r.Date)
+            .Select(r => new ConsultationItem("Informes", $"{Format(r.Date)} · {r.Title} · {r.Kind}", r.Laboratory ?? ""))).ToArray();
+        var choices = new List<(ConsultationItem Item, CheckBox Box)>();
+        foreach (var category in items.GroupBy(i => i.Kind))
+        {
+            Add(content, Text(category.Key, 17, Ink, true), 8);
+            foreach (var item in category)
+            {
+                var box = new CheckBox { Content = Text(item.Label), Foreground = Ink };
+                AutomationProperties.SetName(box, item.Label);
+                Add(content, Card(box), 6);
+                choices.Add((item, box));
+            }
+        }
+        if (demo) return;
+        var export = new WrapPanel();
+        Add(export, Action("Exportar PDF", () => Export(true), true), 8);
+        Add(export, Action("Exportar texto", () => Export(false)), 8);
+        Add(content, export, 8);
+
+        void Export(bool asPdf)
+        {
+            var selected = choices.Where(c => c.Box.IsChecked == true).Select(c => c.Item).ToArray();
+            if (selected.Length == 0 && string.IsNullOrWhiteSpace(notes.Text))
+            {
+                Error("Selecciona al menos un elemento o escribe una pregunta para el resumen.");
+                return;
+            }
+            var picker = asPdf
+                ? new SaveFileDialog { Filter = "Documento PDF (*.pdf)|*.pdf", FileName = "Resumen-consulta.pdf" }
+                : new SaveFileDialog { Filter = "Documento de texto (*.txt)|*.txt", FileName = "Resumen-consulta.txt" };
+            if (picker.ShowDialog(this) != true) return;
+            try
+            {
+                if (asPdf) ConsultationPdf.Save(picker.FileName, Format(DateOnly.FromDateTime(DateTime.Today)), notes.Text, selected, Area.Name);
+                else
+                {
+                    var report = new StringBuilder($"{Area.Name} · Resumen para consulta").AppendLine().AppendLine().AppendLine(notes.Text);
+                    foreach (var group in selected.GroupBy(c => c.Kind))
+                    {
+                        report.AppendLine().AppendLine(group.Key);
+                        foreach (var item in group)
+                        {
+                            report.AppendLine(item.Label);
+                            if (item.Detail.Length > 0) report.AppendLine(item.Detail);
+                        }
+                    }
+                    File.WriteAllText(picker.FileName, report.ToString());
+                }
+                Error("Resumen exportado.");
+            }
+            catch (Exception ex) { Error($"No se pudo exportar. {ex.Message}"); }
+        }
+    }
+}

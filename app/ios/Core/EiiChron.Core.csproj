@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);MOBILE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Data.cs" Link="Shared/Data.cs" />
+    <Compile Include="../../HealthArea.cs" Link="Shared/HealthArea.cs" />
+    <Compile Include="../../Backup.cs" Link="Shared/Backup.cs" />
+    <Compile Include="../../ReadingImport.cs" Link="Shared/ReadingImport.cs" />
+    <Compile Include="../../DateComparison.cs" Link="Shared/DateComparison.cs" />
+    <InternalsVisibleTo Include="EiiChron.iOS" />
+    <InternalsVisibleTo Include="EiiChron.VerifyMobile" />
+  </ItemGroup>
+</Project>

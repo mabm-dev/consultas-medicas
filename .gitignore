@@ -1,0 +1,15 @@
+bin/
+obj/
+work/
+outputs/
+.vs/
+.idea/
+*.user
+.env
+.env.*
+*.dat
+*.zip
+*.exe
+*.ipa
+*.p12
+*.mobileprovision

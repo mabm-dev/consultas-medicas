@@ -2,6 +2,15 @@
 
 Guía en español para personas con enfermedad de Crohn y quienes las acompañan. Sirve para entender la enfermedad, encontrar evidencia y preparar preguntas para el equipo sanitario.
 
+## Aplicación EII-Chron
+
+La aplicación organiza informes, resultados y notas en cuadernos separados. El código y las instrucciones de compilación están en [app/](app/README.md). Las descargas y el historial de cambios se publican en [versiones de GitHub](https://github.com/mabm-dev/vivir-con-crohn/releases) y en el [registro de cambios](CHANGELOG.md).
+
+- **Windows** tiene un ejecutable con comparativas, OCR, consultas a la IA y copias locales.
+- **iPhone** tiene un proyecto nativo para PDF, fotos y textos guardados desde el teléfono. El paquete instalable requiere la compilación y firma de Apple.
+
+Los informes, las conversaciones y las claves se guardan en el equipo que usa la aplicación.
+
 La enfermedad de Crohn es una enfermedad inflamatoria intestinal (EII) crónica. Puede causar diarrea, dolor abdominal, cansancio y pérdida de peso. El tratamiento busca controlar la inflamación y mantener la remisión. Cada persona necesita un plan de seguimiento adaptado a su caso. [NIDDK, enfermedad de Crohn](https://www.niddk.nih.gov/health-information/informacion-de-la-salud/enfermedades-digestivas/enfermedad-crohn).
 
 ## Por dónde empezar

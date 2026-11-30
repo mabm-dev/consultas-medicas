@@ -1,0 +1,471 @@
+#if DEBUG
+using System.IO;
+using System.IO.Compression;
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Chron;
+
+internal static class Verify
+{
+    internal static void Run(string preview)
+    {
+        RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(preview))!, $"test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new JournalStore(directory);
+            var journal = ReferenceMaterial.Example();
+            var fixture = Path.Combine(directory, "fixture.pdf");
+            var fixtureBytes = MakePdf();
+            File.WriteAllBytes(fixture, fixtureBytes);
+            var id = Guid.NewGuid();
+            store.Import(id, fixture);
+            if (!store.GetDocument(id).SequenceEqual(fixtureBytes)) throw new InvalidOperationException("Document round trip failed.");
+            if (File.ReadAllBytes(Path.Combine(directory, $"{id:N}.dat")).SequenceEqual(fixtureBytes)) throw new InvalidOperationException("Document was stored in plaintext.");
+            store.Save(journal);
+            var loaded = store.Load();
+            if (!loaded.Readings.SequenceEqual(journal.Readings) || !loaded.Reports.SequenceEqual(journal.Reports) ||
+                JsonSerializer.Serialize(loaded.Topics) != JsonSerializer.Serialize(journal.Topics) ||
+                !loaded.Timeline.SequenceEqual(journal.Timeline) || loaded.Consultation != journal.Consultation)
+                throw new InvalidOperationException("Journal round trip failed.");
+            var (pdf, buffer) = MainWindow.OpenPdf(store.GetDocument(id)).GetAwaiter().GetResult();
+            using (buffer)
+            {
+                if (pdf.PageCount != 2) throw new InvalidOperationException("PDF pages were not loaded.");
+                for (var page = 0u; page < pdf.PageCount; page++)
+                    if (MainWindow.RenderPdfPage(pdf, page).GetAwaiter().GetResult().PixelWidth == 0)
+                        throw new InvalidOperationException("The PDF renderer returned no pixels.");
+            }
+            store.RemoveDocument(id);
+            if (File.Exists(Path.Combine(directory, $"{id:N}.dat"))) throw new InvalidOperationException("Document removal failed.");
+            VerifyPaperWorkflow(store, directory);
+            VerifyBackupAndReport(store, directory, preview);
+            VerifyAreaIsolation(store, directory);
+            var oldThread = VerifyAi(store, directory);
+            var custom = HealthArea.Custom(HealthArea.NormalizeName("  Cuaderno   de prueba "));
+            store.SaveCustomAreas([custom]);
+            if (store.LoadCustomAreas().Single().Key != HealthArea.Custom("CUADERNO DE PRUEBA").Key)
+                throw new InvalidOperationException("A custom notebook did not persist with a stable identifier.");
+            var app = new Application();
+            var window = new MainWindow(store);
+            Layout();
+            VerifyVisible("Tus cuadernos");
+            VerifyHomeWithoutChat();
+            if (Visuals((DependencyObject)window.Content).OfType<Button>()
+                .Any(button => AutomationProperties.GetName(button) == "Configurar OpenRouter"))
+                throw new InvalidOperationException("The AI setup is still exposed in the app.");
+            Click("Abrir Hipoacusia");
+            VerifyVisible("Tu cuaderno de Hipoacusia");
+            Click("Avances");
+            VerifyVisible("Avances · Hipoacusia");
+            VerifyVisible("Consulta a la IA");
+            Click("EPOC");
+            VerifyVisible("Tu cuaderno de EPOC");
+            Click("Avances");
+            VerifyVisible("Avances · EPOC");
+            Click("EII-Chron");
+            VerifyVisible("Tu historial de Crohn");
+            var threads = Visuals((DependencyObject)window.Content).OfType<ListBox>()
+                .Single(list => AutomationProperties.GetName(list) == "Conversaciones guardadas");
+            threads.SelectedValue = oldThread.Id;
+            Layout();
+            VerifyVisible("Resumen de traspaso · extractos");
+            Click("Continuar en nueva conversación");
+            VerifyVisible("Resumen de la conversación anterior");
+            if (!store.LoadConversations().Any(t => t.Context == oldThread.Summary && t.Summary is null))
+                throw new InvalidOperationException("The continuation did not persist the handoff summary.");
+            Click("Inicio");
+            VerifyVisible("Tus cuadernos");
+            VerifyHomeWithoutChat();
+            Click("Abrir Cuaderno de prueba");
+            VerifyVisible("Tu cuaderno de Cuaderno de prueba");
+            VerifyVisible("Consulta a la IA");
+            Click("Inicio");
+            VerifyHomeWithoutChat();
+            foreach (var name in new[] { "Vista general", "Mis informes", "Comparar", "Línea de tiempo", "Avances", "I+D", "Mi consulta", "Copias de seguridad" })
+            {
+                window.ShowDemoForVerification(name);
+                Layout();
+            }
+            window.ShowDemoForVerification("Comparar");
+            Layout();
+            var reportTab = Visuals((DependencyObject)window.Content).OfType<Button>()
+                .Single(b => AutomationProperties.GetName(b) == "Pruebas e informes");
+            reportTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            var pickers = Visuals((DependencyObject)window.Content).OfType<ComboBox>().ToArray();
+            if (pickers.Length != 2 || pickers[0].SelectedIndex == pickers[1].SelectedIndex)
+                throw new InvalidOperationException("Report comparison did not open two distinct reports.");
+            var readingsTab = Visuals((DependencyObject)window.Content).OfType<Button>()
+                .Single(b => AutomationProperties.GetName(b) == "Analíticas");
+            readingsTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            var marker = Visuals((DependencyObject)window.Content).OfType<ComboBox>().Single();
+            marker.SelectedIndex = 1;
+            Layout();
+            if (!Visuals((DependencyObject)window.Content).OfType<TrendPlot>()
+                .Any(plot => AutomationProperties.GetName(plot).Contains("Ferritina")))
+                throw new InvalidOperationException("Changing the series did not update the chart.");
+            marker.SelectedIndex = 0;
+            Layout();
+            Visuals((DependencyObject)window.Content).OfType<Button>()
+                .Single(b => AutomationProperties.GetName(b) == "Dos fechas")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            var changes = Visuals((DependencyObject)window.Content).OfType<TextBlock>().Select(t => t.Text).ToArray();
+            if (!changes.Any(t => t.Contains("+60 µg/g")) || !changes.Contains("Métodos distintos."))
+                throw new InvalidOperationException("The date comparison did not show both a valid change and a method mismatch.");
+            var bitmap = new RenderTargetBitmap(1160, 790, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render((Visual)window.Content);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var file = File.Create(preview)) png.Save(file);
+            window.Close();
+            app.Shutdown();
+
+            void Click(string name)
+            {
+                Visuals((DependencyObject)window.Content).OfType<Button>()
+                    .Single(button => AutomationProperties.GetName(button) == name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout();
+            }
+
+            void VerifyVisible(string title)
+            {
+                if (!Visuals((DependencyObject)window.Content).OfType<TextBlock>().Any(text => text.Text == title))
+                    throw new InvalidOperationException($"The workspace did not show {title}.");
+            }
+
+            void VerifyHomeWithoutChat()
+            {
+                var elements = Visuals((DependencyObject)window.Content).ToArray();
+                if (elements.OfType<TextBlock>().Any(text => text.Text == "Consulta a la IA") ||
+                    !elements.OfType<Button>().Any(button => AutomationProperties.GetName(button) == "Añadir enfermedad"))
+                    throw new InvalidOperationException("The home screen still shows chat or misses the new notebook action.");
+            }
+
+            void Layout()
+            {
+                var surface = (FrameworkElement)window.Content;
+                surface.Measure(new Size(1160, 790));
+                surface.Arrange(new Rect(0, 0, 1160, 790));
+                surface.UpdateLayout();
+            }
+        }
+        finally
+        {
+            foreach (var path in Directory.EnumerateFiles(directory)) File.Delete(path);
+            Directory.Delete(directory);
+        }
+    }
+
+    private static AiThread VerifyAi(JournalStore root, string directory)
+    {
+        const string key = "sk-test-only-not-a-real-key";
+        var conversation = new AiThread(Guid.NewGuid(), "Consulta de ejemplo", DateTimeOffset.UtcNow,
+            [new(Guid.NewGuid(), "¿Qué se estudió?", "La respuesta ficticia está en español.")]);
+        var closed = conversation with { Summary = AiThreadContext.Summarize(conversation) };
+        var lung = root.ForArea(HealthArea.Lung);
+        try
+        {
+            root.SaveAiSettings(new AiSettings(AiSettings.OldDefaultModel, key));
+            if (root.LoadAiSettings().Model != AiSettings.DefaultModel)
+                throw new InvalidOperationException("A saved openrouter/auto setting was not moved to the default model.");
+            root.SaveAiSettings(new AiSettings(AiSettings.DefaultModel, key));
+            root.SaveConversations([closed]);
+            lung.SaveConversations([conversation with { Title = "Pregunta ficticia de EPOC" }]);
+            if (root.LoadAiSettings().Key != key || root.LoadConversations().Single().Summary != closed.Summary ||
+                lung.LoadConversations().Single().Title != "Pregunta ficticia de EPOC" ||
+                root.ForArea(HealthArea.Hearing).LoadConversations().Count != 0)
+                throw new InvalidOperationException("The conversations or the API configuration did not stay isolated.");
+            foreach (var name in new[] { "openrouter.dat", "ai-conversation.dat" })
+                if (Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(directory, name))).Contains(name == "openrouter.dat" ? key : "Consulta de ejemplo"))
+                    throw new InvalidOperationException("The AI configuration or conversation was stored as plaintext.");
+            if (AiThreadContext.Size(conversation, new string('a', AiThreadContext.Budget)) <= AiThreadContext.Budget)
+                throw new InvalidOperationException("The context budget did not account for conversation history.");
+
+            HttpResponseMessage Reply(HttpStatusCode code, string json) =>
+                new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            using var http = new HttpClient(new AiHttpStub(async (request, cancellation) =>
+            {
+                if (request.Method != HttpMethod.Post || request.RequestUri?.AbsoluteUri != "https://openrouter.ai/api/v1/chat/completions" ||
+                    request.Headers.Authorization?.Parameter != key)
+                    throw new InvalidOperationException("The request used the wrong endpoint or authentication.");
+                using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellation));
+                var payload = json.RootElement;
+                var messages = payload.GetProperty("messages");
+                if (payload.GetProperty("model").GetString() != AiSettings.DefaultModel ||
+                    payload.GetProperty("provider").GetProperty("sort").GetString() != "price" ||
+                    messages[0].GetProperty("role").GetString() != "system" ||
+                    messages[1].GetProperty("content").GetString() != "¿Qué se estudió?")
+                    throw new InvalidOperationException("The OpenRouter payload had the wrong conversation.");
+                return messages[messages.GetArrayLength() - 1].GetProperty("content").GetString() switch
+                {
+                    "límite" => Reply(HttpStatusCode.BadRequest, """{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}"""),
+                    _ => Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Respuesta de prueba."}}]}""")
+                };
+            }));
+            var client = new OpenRouterClient(http);
+            var history = AiThreadContext.Messages(conversation);
+            if (client.AskAsync(key, AiSettings.DefaultModel, history, "Continúa", default).GetAwaiter().GetResult() != "Respuesta de prueba.")
+                throw new InvalidOperationException("OpenRouter response parsing failed.");
+            try
+            {
+                client.AskAsync(key, AiSettings.DefaultModel, history, "límite", default).GetAwaiter().GetResult();
+                throw new InvalidOperationException("The provider's context rejection was ignored.");
+            }
+            catch (AiContextException) { }
+            return closed;
+        }
+        finally
+        {
+            var folder = Path.Combine(directory, HealthArea.Lung.Key);
+            if (Directory.Exists(folder))
+            {
+                foreach (var file in Directory.EnumerateFiles(folder)) File.Delete(file);
+                Directory.Delete(folder);
+            }
+        }
+    }
+
+    private sealed class AiHttpStub(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handle) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            handle(request, cancellationToken);
+    }
+
+    private static void VerifyAreaIsolation(JournalStore root, string directory)
+    {
+        var hearing = root.ForArea(HealthArea.Hearing);
+        var lung = root.ForArea(HealthArea.Lung);
+        try
+        {
+            var date = new DateOnly(2026, 11, 30);
+            var initial = root.Load();
+            if (hearing.Load().Topics.Count != 0 || lung.Load().Topics.Count != 0)
+                throw new InvalidOperationException("A new workspace inherited Crohn research.");
+            hearing.Save(new Journal { Timeline = [new(Guid.NewGuid(), date, "Cita", "Hipoacusia ficticia", "")] });
+            lung.Save(new Journal { Timeline = [new(Guid.NewGuid(), date, "Cita", "EPOC ficticia", "")] });
+            if (hearing.Load().Timeline.Single().Title != "Hipoacusia ficticia" ||
+                lung.Load().Timeline.Single().Title != "EPOC ficticia" ||
+                !root.Load().Timeline.SequenceEqual(initial.Timeline))
+                throw new InvalidOperationException("Workspaces did not keep separate data.");
+            var copy = Path.Combine(directory, "hearing.zip");
+            hearing.ExportBackup(copy, hearing.Load());
+            try
+            {
+                lung.RestoreBackup(copy, lung.Load());
+                throw new InvalidOperationException("A backup could be restored into an unrelated workspace.");
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains(HealthArea.Hearing.Name)) { }
+            if (lung.Load().Timeline.Single().Title != "EPOC ficticia")
+                throw new InvalidOperationException("A rejected backup changed the workspace.");
+        }
+        finally
+        {
+            foreach (var area in new[] { HealthArea.Hearing, HealthArea.Lung })
+            {
+                var folder = Path.Combine(directory, area.Key);
+                if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.EnumerateFiles(folder)) File.Delete(file);
+                Directory.Delete(folder);
+            }
+        }
+    }
+
+    private static void VerifyBackupAndReport(JournalStore source, string directory, string preview)
+    {
+        var sample = ReferenceMaterial.Example();
+        var book = source.Load();
+        var report = book.Reports.Single();
+        var analysis = book.Readings.Single();
+        var target = Path.Combine(directory, "restore-check");
+        Directory.CreateDirectory(target);
+        try
+        {
+            book.Topics.AddRange(sample.Topics);
+            book.Timeline.AddRange(sample.Timeline);
+            book.Consultation = "¿Podemos revisar la evolución?";
+            source.Save(book);
+            var backup = Path.Combine(directory, "backup.zip");
+            source.ExportBackup(backup, book);
+            // Version 1.2 wrote this same format without identifying the Crohn notebook.
+            using (var zip = ZipFile.Open(backup, ZipArchiveMode.Update))
+            {
+                var oldManifest = zip.GetEntry("eii-chron.json")!;
+                JsonObject manifest;
+                using (var stream = oldManifest.Open()) manifest = JsonNode.Parse(stream)!.AsObject();
+                manifest.Remove("Area");
+                oldManifest.Delete();
+                using var replacement = zip.CreateEntry("eii-chron.json").Open();
+                JsonSerializer.Serialize(replacement, manifest);
+            }
+            var cleanStore = new JournalStore(target);
+            var restored = cleanStore.RestoreBackup(backup, cleanStore.Load());
+            var attachment = restored.Reports.Single();
+            if (attachment.Id == report.Id || attachment.Photos![0].Id == report.Photos![0].Id ||
+                !source.GetDocument(report.Photos[0].Id).SequenceEqual(cleanStore.GetDocument(attachment.Photos[0].Id)) ||
+                restored.Readings.Single().ReportId != attachment.Id || restored.Readings.Single().Qualifier != analysis.Qualifier ||
+                !restored.Timeline.SequenceEqual(book.Timeline) || restored.Consultation != book.Consultation ||
+                JsonSerializer.Serialize(restored.Topics) != JsonSerializer.Serialize(book.Topics))
+                throw new InvalidOperationException("Restoring the copy did not preserve data or references.");
+            var corrupted = Path.Combine(directory, "corrupted.zip");
+            File.Copy(backup, corrupted);
+            using (var zip = ZipFile.Open(corrupted, ZipArchiveMode.Update))
+            {
+                var original = zip.Entries.First(entry => entry.FullName.StartsWith("documentos/", StringComparison.Ordinal));
+                var name = original.FullName;
+                original.Delete();
+                using var modified = zip.CreateEntry(name).Open();
+                modified.WriteByte(22);
+            }
+            try
+            {
+                cleanStore.RestoreBackup(corrupted, restored);
+                throw new InvalidOperationException("A corrupted copy was accepted.");
+            }
+            catch (InvalidDataException) { }
+            if (cleanStore.Load().Reports.Single().Id != attachment.Id || Directory.GetFiles(target, "*.dat").Length != 3)
+                throw new InvalidOperationException("A rejected restore changed the installed data.");
+
+            var comparison = sample.Readings.Where(r => r.Marker == "Calprotectina fecal").ToArray();
+            var older = comparison[1];
+            var newer = comparison[2];
+            if (DateComparison.Difference([older], [newer]).Change != 60 ||
+                DateComparison.Difference([older], [newer with { Unit = "mg/g" }]).Change is not null ||
+                DateComparison.Difference([older with { Method = null }], [newer]).Change is not null ||
+                DateComparison.Difference([older], [newer with { Qualifier = "<" }]).Change is not null ||
+                DateComparison.Difference([older, older], [newer]).Change is not null)
+                throw new InvalidOperationException("The comparison mishandled incompatible measurements.");
+
+            var entry = new ConsultationItem("Resultados", "18 nov 2026 · Calprotectina fecal · <5 µg/g",
+                "Informe: analítica ficticia, pág. 2 · Rango del informe: 0–50");
+            using var output = new MemoryStream();
+            ConsultationPdf.Write(output, "29 nov 2026", book.Consultation, [entry]);
+            var (pdf, buffer) = MainWindow.OpenPdf(output.ToArray()).GetAwaiter().GetResult();
+            using (buffer)
+            {
+                if (pdf.PageCount != 1) throw new InvalidOperationException("A brief consultation report should fit on one page.");
+                var bitmap = MainWindow.RenderPdfPage(pdf, 0, 880).GetAwaiter().GetResult();
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(Path.ChangeExtension(preview, ".pdf-preview.png"));
+                png.Save(file);
+            }
+            output.SetLength(0);
+            ConsultationPdf.Write(output, "29 nov 2026", book.Consultation, Enumerable.Repeat(entry, 70).ToArray());
+            var (longPdf, longBuffer) = MainWindow.OpenPdf(output.ToArray()).GetAwaiter().GetResult();
+            using (longBuffer)
+                if (longPdf.PageCount < 2) throw new InvalidOperationException("Long consultation reports did not paginate.");
+        }
+        finally
+        {
+            foreach (var file in Directory.EnumerateFiles(target)) File.Delete(file);
+            Directory.Delete(target);
+        }
+    }
+
+    private static void VerifyPaperWorkflow(JournalStore store, string directory)
+    {
+        var date = new DateOnly(2026, 11, 29);
+        var fromMarkdown = ReadingImport.FromTable(
+            "| Fecha | Marcador | Valor | Unidad | Rango | Página |\n|---|---|---|---|---|---|\n| 29/11/2026 | Calprotectina fecal | <5 | µg/g | 0-50 | 2 |", null).Single();
+        var fromTsv = ReadingImport.FromTable("Marcador\tValor\tUnidad\tRango\nFerritina\t28,4\tng/mL\t15-150", date).Single();
+        if (!ReadingImport.TryReading(fromMarkdown, null, out var limit, out _) || limit is not { Value: 5, Qualifier: "<", Page: 2, ReportedValue: "<5" })
+            throw new InvalidOperationException("Markdown import lost the threshold or page.");
+        if (!ReadingImport.TryReading(fromTsv, null, out var decimalReading, out _) || decimalReading?.Value != 28.4m || decimalReading.Date != date)
+            throw new InvalidOperationException("TSV import lost the date or decimal separator.");
+        fromTsv.Value = "1.234,00";
+        if (ReadingImport.TryReading(fromTsv, null, out _, out _))
+            throw new InvalidOperationException("An ambiguous formatted number was accepted.");
+
+        var path = Path.Combine(directory, "analitica-ficticia.png");
+        using (var image = new System.Drawing.Bitmap(1100, 300))
+        using (var canvas = System.Drawing.Graphics.FromImage(image))
+        using (var font = new System.Drawing.Font("Segoe UI", 36))
+        {
+            canvas.Clear(System.Drawing.Color.White);
+            canvas.DrawString("Ferritina 28,4 ng/mL 15-150", font, System.Drawing.Brushes.Black, 45, 52);
+            canvas.DrawString("Calprotectina fecal <5 ug/g 0-50", font, System.Drawing.Brushes.Black, 45, 145);
+            image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        var synthetic = new BitmapImage();
+        synthetic.BeginInit();
+        synthetic.CacheOption = BitmapCacheOption.OnLoad;
+        synthetic.UriSource = new Uri(path);
+        synthetic.EndInit();
+        synthetic.Freeze();
+        var first = new ScanPage(Guid.NewGuid(), 0);
+        var second = new ScanPage(Guid.NewGuid(), 1);
+        var test = new Journal();
+        var pending = new Report(Guid.NewGuid(), date, "Prueba ficticia", "Analítica", "", "", Status: "Esperando resultado", ExpectedDate: date.AddDays(4));
+        test.Reports.Add(pending);
+        store.Save(test);
+        if (store.Load().Reports.Single().ExpectedDate != date.AddDays(4)) throw new InvalidOperationException("The expected date did not persist.");
+        store.Import(first.Id, path);
+        store.Import(second.Id, path);
+        test.Reports[0] = pending with { Photos = [second, first], Status = "Pendiente de revisar" };
+        test.Readings.Add(limit with { ReportId = pending.Id });
+        store.Save(test);
+        var saved = store.Load();
+        if (!saved.Reports.Single().HasDocument || saved.Reports.Single().Stage != "Pendiente de revisar" ||
+            !saved.Reports.Single().Photos!.SequenceEqual(new[] { second, first }) || saved.Readings.Single().Qualifier != "<")
+            throw new InvalidOperationException("The attachment order, rotation, or threshold did not persist.");
+        if (PhotoOcr.Rotate(synthetic, 1).PixelWidth != synthetic.PixelHeight)
+            throw new InvalidOperationException("Photo rotation did not swap the dimensions.");
+        using var ocr = new PhotoOcr();
+        var recognised = ocr.Read(synthetic, 1, date);
+        if (!recognised.Any(row => row.Marker.Contains("Ferritina", StringComparison.OrdinalIgnoreCase) &&
+            ReadingImport.TryReading(row, null, out var reading, out _) && reading?.Value == 28.4m && row.Source is { Length: > 0 }))
+            throw new InvalidOperationException("OCR did not return the expected result and reference image. " +
+                string.Join(" | ", recognised.Select(r => $"{r.Original}; {r.Marker} · {r.Value} · {r.Unit} · {r.Page} · {r.Source?.Length}")));
+        if (!recognised.Any(row => row.Marker.Contains("Calprotectina", StringComparison.OrdinalIgnoreCase) &&
+            ReadingImport.TryReading(row, null, out var reading, out _) && reading is { Value: 5, Qualifier: "<" }))
+            throw new InvalidOperationException("OCR did not keep the expected inequality.");
+    }
+
+    private static IEnumerable<DependencyObject> Visuals(DependencyObject node)
+    {
+        yield return node;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            foreach (var child in Visuals(VisualTreeHelper.GetChild(node, i)))
+                yield return child;
+    }
+
+    private static byte[] MakePdf()
+    {
+        var objects = new[]
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 5 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 5 0 R >>",
+            "<< /Length 14 >>\nstream\n0 0 25 25 re f\nendstream"
+        };
+        var pdf = new StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var start = pdf.Length;
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (var offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(pdf.ToString());
+    }
+}
+#endif

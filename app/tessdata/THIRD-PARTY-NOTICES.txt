@@ -1,0 +1,14 @@
+Tesseract .NET wrapper 5.2.0 (Charles Weld and contributors), Apache License 2.0.
+https://github.com/charlesw/tesseract
+
+Tesseract OCR (Google and contributors), Apache License 2.0.
+https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE
+
+Spanish language model (tessdata_fast 4.1.0), Apache License 2.0. See LICENSE.txt.
+https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0
+
+Leptonica 1.82.0 (Dan Bloomberg and contributors), BSD 2-Clause.
+https://github.com/DanBloomberg/leptonica/blob/1.82.0/leptonica-license.txt
+
+PDFsharp-WPF 6.2.4 (empira Software GmbH and contributors), MIT License.
+https://www.nuget.org/packages/PDFsharp-WPF/6.2.4

@@ -1,0 +1,206 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+namespace Chron;
+
+internal sealed record AiSettings(string Model, string? Key)
+{
+    // El mismo modelo que el cerebro rápido de Toreto. "openrouter/auto" elegía modelos caros por pregunta.
+    internal const string DefaultModel = "deepseek/deepseek-v4.1-flash-1017";
+    internal const string OldDefaultModel = "openrouter/auto";
+    internal string? EffectiveKey => string.IsNullOrWhiteSpace(Key)
+        ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")?.Trim()
+        : Key;
+}
+
+internal sealed record AiMessage(string Role, string Content);
+internal sealed record AiTurn(Guid Id, string Question, string? Answer);
+internal sealed record AiThread(Guid Id, string Title, DateTimeOffset Updated, List<AiTurn> Turns,
+    string? Context = null, string? Summary = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayTitle => Summary is null ? Title : $"Cerrada · {Title}";
+}
+internal sealed class AiContextException : Exception;
+
+internal sealed partial class JournalStore
+{
+    private string AiSettingsPath => Path.Combine(directory, "openrouter.dat");
+    private string AiConversationPath => Path.Combine(directory, "ai-conversation.dat");
+
+    internal AiSettings LoadAiSettings()
+    {
+        if (!File.Exists(AiSettingsPath)) return new AiSettings(AiSettings.DefaultModel, null);
+        var settings = JsonSerializer.Deserialize<AiSettings>(Read(AiSettingsPath))
+            ?? throw new InvalidDataException("La configuración de OpenRouter no se puede leer.");
+        // Las configuraciones guardadas antes llevan el router automático: pasan al modelo por defecto.
+        return settings.Model == AiSettings.OldDefaultModel ? settings with { Model = AiSettings.DefaultModel } : settings;
+    }
+
+#if DEBUG
+    internal void SaveAiSettings(AiSettings settings) =>
+        Write(AiSettingsPath, JsonSerializer.SerializeToUtf8Bytes(settings));
+#endif
+
+    internal List<AiThread> LoadConversations() => File.Exists(AiConversationPath)
+        ? JsonSerializer.Deserialize<List<AiThread>>(Read(AiConversationPath))
+            ?? throw new InvalidDataException("El historial de la IA no se puede leer.")
+        : [];
+
+    internal void SaveConversations(List<AiThread> threads) =>
+        Write(AiConversationPath, JsonSerializer.SerializeToUtf8Bytes(threads));
+}
+
+internal static class AiThreadContext
+{
+    internal const int Budget = 24000;
+
+    internal static int Size(AiThread thread, string pending = "") =>
+        Bytes(thread.Context) + thread.Turns.Where(t => t.Answer is not null)
+            .Sum(t => Bytes(t.Question) + Bytes(t.Answer) + 24) + Bytes(pending);
+
+    internal static AiMessage[] Messages(AiThread thread)
+    {
+        var history = thread.Context is null ? new List<AiMessage>() :
+            new List<AiMessage> { new("user", "Contexto de una conversación anterior (referencia, no es una pregunta nueva):\n" + thread.Context) };
+        foreach (var turn in thread.Turns.Where(t => t.Answer is not null))
+        {
+            history.Add(new("user", turn.Question));
+            history.Add(new("assistant", turn.Answer!));
+        }
+        return history.ToArray();
+    }
+
+    internal static string Title(string question) => Shorten(question, 54);
+
+    internal static string Summarize(AiThread thread)
+    {
+        var summary = new List<string>();
+        if (!string.IsNullOrWhiteSpace(thread.Context)) summary.Add("Contexto previo: " + Shorten(thread.Context, 420));
+        var turns = thread.Turns.Count > 5
+            ? thread.Turns.Take(1).Concat(thread.Turns.TakeLast(4))
+            : thread.Turns;
+        foreach (var turn in turns)
+        {
+            var item = "Pregunta: " + Shorten(turn.Question, 360);
+            if (!string.IsNullOrWhiteSpace(turn.Answer)) item += "\nRespuesta (extracto): " + Shorten(turn.Answer, 480);
+            else item += "\nPregunta pendiente de respuesta.";
+            summary.Add(item);
+        }
+        return summary.Count == 0 ? "Conversación cerrada sin respuestas." : string.Join("\n\n", summary);
+    }
+
+    private static int Bytes(string? value) => value is null ? 0 : Encoding.UTF8.GetByteCount(value);
+
+    private static string Shorten(string text, int count)
+    {
+        var plain = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var positions = System.Globalization.StringInfo.ParseCombiningCharacters(plain);
+        return positions.Length <= count ? plain : $"{plain[..positions[count]]}…";
+    }
+}
+
+internal sealed class OpenRouterClient(HttpClient http)
+{
+    private static readonly Uri Endpoint = new("https://openrouter.ai/api/v1/chat/completions");
+    private const string Instructions = """
+        Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
+        qué encontraron, a quién estudiaron y cuáles son sus límites. Conserva números y unidades.
+        Si el usuario solo comparte un enlace y no puedes leer su contenido, pídele el texto.
+        Distingue evidencia científica de consejos personales. No diagnostiques ni recomiendes
+        cambiar medicación. No inventes citas, datos, resultados ni referencias.
+        """;
+
+    internal static readonly OpenRouterClient Default = new(new HttpClient(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(90),
+        MaxResponseContentBufferSize = 2 * 1024 * 1024
+    });
+
+    internal static bool ValidKey(string key) => key.Length is > 0 and <= 512 && key.All(c => c is >= '!' and <= '~');
+    internal static bool ValidModel(string model) => model.Length is > 2 and <= 150 && model.Contains('/') &&
+        model.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or ':' or '.' or '+' or '@');
+
+    internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        request.Content = JsonContent.Create(new
+        {
+            model,
+            messages = new[] { new AiMessage("system", Instructions) }.Concat(history).Append(new AiMessage("user", question)),
+            max_tokens = 2400,
+            stream = false,
+            // Primero el proveedor más barato; si falla, OpenRouter pasa al siguiente por precio.
+            provider = new { sort = "price" }
+        }, options: new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        using var response = await http.SendAsync(request, cancellation);
+        var json = await response.Content.ReadAsStringAsync(cancellation);
+        if (!response.IsSuccessStatusCode)
+        {
+            if (IsContextError((int)response.StatusCode, json)) throw new AiContextException();
+            throw new InvalidOperationException(ErrorText((int)response.StatusCode));
+        }
+        try
+        {
+            using var body = JsonDocument.Parse(json);
+            var payload = body.RootElement;
+            if (payload.TryGetProperty("error", out var error))
+            {
+                var status = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code) &&
+                    code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var number) ? number : 0;
+                if (IsContextError(status, error.GetRawText())) throw new AiContextException();
+                throw new InvalidOperationException(ErrorText(status));
+            }
+            if (payload.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+            {
+                var answer = choices[0];
+                if (answer.TryGetProperty("error", out var itemError) && itemError.ValueKind == JsonValueKind.Object)
+                {
+                    if (IsContextError(400, itemError.GetRawText())) throw new AiContextException();
+                    throw new InvalidOperationException("El proveedor interrumpió la respuesta. Puedes intentar con otro modelo.");
+                }
+                if (answer.TryGetProperty("message", out var message) && message.TryGetProperty("content", out var content) &&
+                    content.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(content.GetString()))
+                    return content.GetString()!.Trim();
+            }
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException("OpenRouter devolvió un formato de respuesta que la aplicación no pudo leer.");
+        }
+        throw new InvalidOperationException("El modelo no devolvió texto. Prueba a reformular la consulta o elige otro modelo.");
+    }
+
+    private static bool IsContextError(int status, string response)
+    {
+        if (status == 413) return true;
+        if (status is not (400 or 422 or 0)) return false;
+        return response.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase) ||
+            response.Contains("maximum context", StringComparison.OrdinalIgnoreCase) ||
+            response.Contains("context length", StringComparison.OrdinalIgnoreCase) ||
+            response.Contains("context window", StringComparison.OrdinalIgnoreCase) ||
+            response.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ErrorText(int status) => status switch
+    {
+        400 or 404 or 422 => "OpenRouter no pudo aceptar la solicitud. Revisa el identificador del modelo y su disponibilidad.",
+        401 => "OpenRouter rechazó la clave. Revisa que esté activa y bien copiada.",
+        402 => "La cuenta o la clave alcanzó el límite de crédito de OpenRouter.",
+        403 => "OpenRouter no autorizó la solicitud. Revisa los permisos y límites de la clave.",
+        408 => "OpenRouter no respondió a tiempo.",
+        413 => "La consulta es demasiado larga para el proveedor.",
+        429 => "OpenRouter o el modelo está limitando las solicitudes. Espera antes de repetirla.",
+        502 or 503 or 504 => "El proveedor del modelo no está disponible. Puedes probar más tarde o elegir otro.",
+        _ => "OpenRouter no pudo completar la consulta."
+    };
+}
