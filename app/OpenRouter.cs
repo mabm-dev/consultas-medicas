@@ -32,6 +32,16 @@ internal sealed partial class JournalStore
 {
     private string AiSettingsPath => Path.Combine(directory, "openrouter.dat");
     private string AiConversationPath => Path.Combine(directory, "ai-conversation.dat");
+    private string AiBriefsPath => Path.Combine(directory, "ai-briefs.dat");
+
+    /// <summary>El contexto de la IA de cada cuaderno, por clave del cuaderno. Cifrado como el resto.</summary>
+    internal Dictionary<string, string> LoadAiBriefs() => File.Exists(AiBriefsPath)
+        ? JsonSerializer.Deserialize<Dictionary<string, string>>(Read(AiBriefsPath))
+            ?? throw new InvalidDataException("El contexto de los cuadernos no se puede leer.")
+        : [];
+
+    internal void SaveAiBriefs(Dictionary<string, string> briefs) =>
+        Write(AiBriefsPath, JsonSerializer.SerializeToUtf8Bytes(briefs));
 
     internal AiSettings LoadAiSettings()
     {
@@ -139,6 +149,28 @@ internal sealed class OpenRouterClient(HttpClient http)
 
     internal Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question, CancellationToken cancellation) =>
         AskAsync(key, model, history, question, false, cancellation);
+
+    /// <summary>La petición para que la IA redacte el contexto de un cuaderno nuevo, con el de EII-Chron como modelo.</summary>
+    internal static string BriefRequest(string notebook) =>
+        $"Voy a crear en una app de salud un cuaderno llamado «{notebook}». Redacta el texto que leerá el asistente de IA " +
+        "de ese cuaderno: en español, un solo párrafo de 3 a 5 frases, sin títulos, listas ni negritas. Empieza por " +
+        $"«Este chat pertenece al cuaderno «{notebook}»: » seguido del nombre médico de la enfermedad o condición (aclara " +
+        "si el nombre es una abreviatura o coloquial). Di qué pruebas, informes y valores suelen seguirse, qué temas de " +
+        "investigación interesan (tratamientos, evolución, hábitos) y con qué especialistas se preparan las preguntas. " +
+        "Si no es una enfermedad o condición de salud reconocible, responde solo: DESCONOCIDA.\n\n" +
+        "Ejemplo de otro cuaderno:\n" + HealthArea.Crohn.DefaultBrief;
+
+    /// <summary>El párrafo generado, o null si la IA no reconoce la enfermedad o devuelve algo inservible.</summary>
+    internal static string? CleanBrief(string answer)
+    {
+        var text = string.Join(" ", answer.Replace("**", "").Replace("#", "")
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return text.Contains("DESCONOCIDA", StringComparison.Ordinal) || text.Length is < 60 or > HealthArea.MaxBrief ||
+            text.Contains(CutNote, StringComparison.Ordinal) ? null : text;
+    }
+
+    internal async Task<string?> WriteBriefAsync(string key, string model, string notebook, CancellationToken cancellation) =>
+        CleanBrief(await AskAsync(key, model, [], BriefRequest(notebook), false, cancellation));
 
     /// <summary>Las instrucciones fijas y, si hay cuaderno, de qué enfermedad hablamos y para qué sirve el chat.</summary>
     internal static string SystemPrompt(string? brief) =>

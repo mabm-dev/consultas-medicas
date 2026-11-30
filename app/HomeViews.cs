@@ -86,18 +86,22 @@ internal sealed partial class MainWindow
         var name = Input("", "Nombre de la enfermedad");
         name.MaxLength = 80;
         Add(fields, Field("Nombre de la enfermedad", name), 10);
+        HealthArea? created = null;
         if (!EditDialog("Añadir enfermedad", fields, () =>
         {
             var value = HealthArea.NormalizeName(name.Text);
             if (!HealthArea.ValidName(value)) return "Escribe un nombre válido de hasta 60 caracteres.";
             if (HealthArea.All.Concat(customAreas).Any(area => string.Equals(area.Name, value, StringComparison.OrdinalIgnoreCase)))
                 return "Ya tienes un cuaderno con ese nombre.";
-            var updated = customAreas.Append(HealthArea.Custom(value)).ToList();
+            created = HealthArea.Custom(value);
+            var updated = customAreas.Append(created).ToList();
             try { rootStore.SaveCustomAreas(updated); }
             catch (Exception) { return "No se pudo guardar la enfermedad en este equipo."; }
             customAreas = updated;
             return null;
         }, saveLabel: "Crear cuaderno")) return;
+        // Cada enfermedad nueva tiene su propio contexto para la IA, redactado en segundo plano.
+        if (created is not null) GenerateBriefInBackground(created);
         ShowHome();
     }
 

@@ -37,8 +37,21 @@ internal sealed record HealthArea(string Key, string Name, string Description, s
             "\uE8A5", ["Informe", "Analítica", "Prueba", "Imagen", "Otro"]);
     }
 
+    internal const string OtherDiseaseNote =
+        " Si la pregunta es sobre otra enfermedad, respóndela igualmente y sugiere usar el cuaderno que corresponda.";
+    internal const int MaxBrief = 2000;
+
     /// <summary>Lo que la IA necesita saber de este cuaderno: de qué enfermedad hablamos y para qué sirve el chat.</summary>
-    internal string AiBrief => (Key switch
+    internal string AiBrief => DefaultBrief + OtherDiseaseNote;
+
+    /// <summary>El contexto guardado para este cuaderno (generado por la IA o corregido a mano) o, si no hay, el de serie.</summary>
+    internal string AiBriefFrom(string? stored) =>
+        string.IsNullOrWhiteSpace(stored) ? AiBrief : stored.Trim() + OtherDiseaseNote;
+
+    /// <summary>Los tres cuadernos de la app lo traen escrito; los propios necesitan generarlo con su nombre.</summary>
+    internal bool NeedsGeneratedBrief => Key.StartsWith("custom-", StringComparison.Ordinal);
+
+    internal string DefaultBrief => Key switch
     {
         "hipoacusia" =>
             "Este chat pertenece al cuaderno de Hipoacusia: pérdida de audición. Sirve para entender audiometrías " +
@@ -60,7 +73,7 @@ internal sealed record HealthArea(string Key, string Name, string Description, s
             $"Este chat pertenece al cuaderno personal «{Name}». Céntrate en esa enfermedad o condición. Sirve para " +
             "entender informes y pruebas, leer estudios científicos sobre ella y preparar preguntas para el equipo médico. " +
             "Si el nombre no deja claro de qué trata, pregúntalo antes de suponer."
-    }) + " Si la pregunta es sobre otra enfermedad, respóndela igualmente y sugiere usar el cuaderno que corresponda.";
+    };
 
     internal Advance[] Advances => Key == Crohn.Key ? ReferenceMaterial.Advances : [];
     internal List<Topic> CreateTopics() => Key == Crohn.Key ? ReferenceMaterial.Topics() : [];

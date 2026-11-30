@@ -219,7 +219,13 @@ internal static class Verify
                 using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellation));
                 var payload = json.RootElement;
                 var messages = payload.GetProperty("messages");
-                var deep = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString() == "fondo";
+                var last = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!;
+                var deep = last == "fondo";
+                if (last.StartsWith("Voy a crear", StringComparison.Ordinal))
+                    return messages.GetArrayLength() != 2 ? throw new InvalidOperationException("A notebook brief request carried a conversation.")
+                        : last.Contains("«Inventada»")
+                            ? Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"DESCONOCIDA"}}]}""")
+                            : Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"Este chat pertenece al cuaderno «Migraña»: **migraña**, un tipo de cefalea primaria. Sirve para seguir diarios de crisis y leer estudios sobre tratamientos preventivos con neurología."}}]}""");
                 if (payload.GetProperty("model").GetString() != AiSettings.DefaultModel ||
                     payload.GetProperty("provider").GetProperty("sort").GetString() != "price" ||
                     payload.GetProperty("reasoning").GetProperty("effort").GetString() != (deep ? "high" : "low") ||
@@ -248,6 +254,21 @@ internal static class Verify
             if (client.AskAsync(key, AiSettings.DefaultModel, history, "cuaderno", false, default, HealthArea.Crohn.AiBrief)
                     .GetAwaiter().GetResult() != "Respuesta de prueba.")
                 throw new InvalidOperationException("The notebook request failed.");
+            // Cada enfermedad nueva genera su propio contexto; se guarda cifrado y sustituye al genérico.
+            var migraine = HealthArea.Custom("Migraña");
+            var generated = client.WriteBriefAsync(key, AiSettings.DefaultModel, "Migraña", default).GetAwaiter().GetResult();
+            if (generated is null || generated.Contains("**") || !generated.StartsWith("Este chat pertenece al cuaderno «Migraña»") ||
+                client.WriteBriefAsync(key, AiSettings.DefaultModel, "Inventada", default).GetAwaiter().GetResult() is not null ||
+                !OpenRouterClient.BriefRequest("Migraña").Contains(HealthArea.Crohn.DefaultBrief) ||
+                !migraine.NeedsGeneratedBrief || HealthArea.Crohn.NeedsGeneratedBrief)
+                throw new InvalidOperationException("The notebook brief was not generated as expected.");
+            root.SaveAiBriefs(new() { [migraine.Key] = generated });
+            if (root.LoadAiBriefs()[migraine.Key] != generated ||
+                Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(directory, "ai-briefs.dat"))).Contains("cefalea") ||
+                migraine.AiBriefFrom(root.LoadAiBriefs().GetValueOrDefault(migraine.Key)) != generated + HealthArea.OtherDiseaseNote ||
+                migraine.AiBriefFrom(null) != migraine.AiBrief || HealthArea.Crohn.AiBriefFrom(" ") != HealthArea.Crohn.AiBrief)
+                throw new InvalidOperationException("The notebook brief was not stored or used correctly.");
+            File.Delete(Path.Combine(directory, "ai-briefs.dat"));
             if (HealthArea.All.Concat([HealthArea.Custom("Migraña")]).Select(area => area.AiBrief).Distinct().Count() != 4 ||
                 !HealthArea.Custom("Migraña").AiBrief.Contains("«Migraña»") || !HealthArea.Lung.AiBrief.Contains("EPOC") ||
                 !HealthArea.Hearing.AiBrief.Contains("audición"))

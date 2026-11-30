@@ -38,11 +38,88 @@ internal sealed partial class MainWindow
     private bool applyingList;
     // «Análisis a fondo» vale para una sola pregunta: se apaga al recibir la respuesta para no gastar de más sin querer.
     private bool deepNext;
+    // Contexto de la IA por cuaderno (ai-briefs.dat). null si no se pudo leer: entonces no se sobrescribe.
+    private Dictionary<string, string>? aiBriefs;
+
+    private string BriefFor(HealthArea area) => area.AiBriefFrom(aiBriefs?.GetValueOrDefault(area.Key));
+
+    /// <summary>Un cuaderno propio sin contexto guardado lo genera con la IA (al crearlo o en su primera consulta).</summary>
+    private async Task EnsureBrief(HealthArea area, string key, CancellationToken cancellation)
+    {
+        if (!area.NeedsGeneratedBrief || aiBriefs is null || aiBriefs.ContainsKey(area.Key)) return;
+        var brief = await OpenRouterClient.Default.WriteBriefAsync(key, aiSettings.Model, area.Name, cancellation);
+        if (brief is null || aiBriefs.ContainsKey(area.Key)) return;
+        var updated = new Dictionary<string, string>(aiBriefs) { [area.Key] = brief };
+        rootStore.SaveAiBriefs(updated);
+        aiBriefs = updated;
+    }
+
+    private async void GenerateBriefInBackground(HealthArea area)
+    {
+        var key = aiSettings.EffectiveKey;
+        if (string.IsNullOrWhiteSpace(key) || !OpenRouterClient.ValidKey(key)) return;
+        try { await EnsureBrief(area, key, CancellationToken.None); }
+        catch (Exception) { /* Se vuelve a intentar en la primera consulta del cuaderno. */ }
+    }
+
+    private void EditBrief()
+    {
+        var area = chat.Area;
+        if (aiBriefs is null)
+        {
+            Error("No se pudo leer el contexto guardado de los cuadernos.");
+            return;
+        }
+        var fields = new StackPanel();
+        Add(fields, Text("Lo lee la IA antes de cada pregunta de este cuaderno: de qué enfermedad hablamos y para qué sirve " +
+            "el chat. Puedes corregirlo. Si lo vacías, se usa el de serie.", 13, Muted), 8);
+        var box = Input(aiBriefs.GetValueOrDefault(area.Key) ?? area.DefaultBrief, "Contexto de la IA", true);
+        box.MinHeight = 170;
+        box.MaxLength = HealthArea.MaxBrief;
+        Add(fields, Field($"Contexto de {area.Name}", box), 8);
+        var note = Text("", 12, Accent);
+        Button? generate = null;
+        generate = Action("Generar con la IA", async () =>
+        {
+            var key = aiSettings.EffectiveKey;
+            if (string.IsNullOrWhiteSpace(key) || !OpenRouterClient.ValidKey(key))
+            {
+                note.Text = "La conexión de IA no está disponible en este equipo.";
+                return;
+            }
+            generate!.IsEnabled = false;
+            note.Text = "Generando…";
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                var brief = await OpenRouterClient.Default.WriteBriefAsync(key, aiSettings.Model, area.Name, timeout.Token);
+                if (brief is null) note.Text = "La IA no reconoce esa enfermedad. Escríbelo a mano.";
+                else { box.Text = brief; note.Text = "Revísalo y pulsa Guardar."; }
+            }
+            catch (Exception) { note.Text = "No se pudo generar. Prueba más tarde."; }
+            finally { generate!.IsEnabled = true; }
+        });
+        Add(fields, generate, 6);
+        Add(fields, note);
+        EditDialog("Contexto de la IA", fields, () =>
+        {
+            var text = string.Join(" ", box.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            var updated = new Dictionary<string, string>(aiBriefs);
+            if (text.Length == 0 || text == area.DefaultBrief) updated.Remove(area.Key);
+            else updated[area.Key] = text;
+            try { rootStore.SaveAiBriefs(updated); }
+            catch (Exception) { return "No se pudo guardar el contexto en este equipo."; }
+            aiBriefs = updated;
+            return null;
+        });
+    }
 
     private Border CreateAiAside()
     {
         try { aiSettings = rootStore.LoadAiSettings(); }
         catch (Exception) { /* The rest of the app remains available if the local credential cannot be read. */ }
+        try { aiBriefs = rootStore.LoadAiBriefs(); }
+        catch (Exception) { aiBriefs = null; }
         SetAiArea(Area);
         var dock = new DockPanel { Margin = new Thickness(13, 16, 13, 12), LastChildFill = true };
         var header = new StackPanel();
@@ -70,6 +147,9 @@ internal sealed partial class MainWindow
         var threadActions = new WrapPanel();
         var restart = Action("Borrar conversación", DeleteConversation);
         Add(threadActions, restart, 5);
+        var briefButton = Action("Contexto", EditBrief);
+        briefButton.ToolTip = "Qué sabe la IA de este cuaderno: la enfermedad y para qué sirve el chat";
+        Add(threadActions, briefButton, 5);
         var contextLabel = Text("", 12, Muted);
         contextLabel.VerticalAlignment = VerticalAlignment.Center;
         Add(threadActions, contextLabel);
@@ -494,7 +574,16 @@ internal sealed partial class MainWindow
         var answered = false;
         try
         {
-            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token, current.Area.AiBrief);
+            if (current.Area.NeedsGeneratedBrief && aiBriefs?.ContainsKey(current.Area.Key) == false)
+            {
+                current.Messages[thread.Id] = "Preparando el contexto de este cuaderno…";
+                updateAiPanel?.Invoke(true);
+                try { await EnsureBrief(current.Area, key, request.Token); }
+                catch (Exception) when (!request.IsCancellationRequested) { /* Sigue con el contexto de serie. */ }
+                current.Messages[thread.Id] = deep ? "Analizando a fondo… puede tardar un par de minutos." : "Esperando respuesta…";
+                updateAiPanel?.Invoke(true);
+            }
+            var answer = await OpenRouterClient.Default.AskAsync(key, aiSettings.Model, history, prompt, deep, request.Token, BriefFor(current.Area));
             answered = true;
             deepNext = false;
             var completed = pending with { Turns = [.. pending.Turns.SkipLast(1), turn with { Answer = answer }], Updated = DateTimeOffset.UtcNow };
