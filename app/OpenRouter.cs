@@ -108,6 +108,7 @@ internal static class AiThreadContext
 internal sealed class OpenRouterClient(HttpClient http)
 {
     private static readonly Uri Endpoint = new("https://openrouter.ai/api/v1/chat/completions");
+    internal const string ReasoningEffort = "low";
     private const string Instructions = """
         Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
         qué encontraron, a quién estudiaron y cuáles son sus límites. Conserva números y unidades.
@@ -140,7 +141,9 @@ internal sealed class OpenRouterClient(HttpClient http)
             max_tokens = 2400,
             stream = false,
             // Primero el proveedor más barato; si falla, OpenRouter pasa al siguiente por precio.
-            provider = new { sort = "price" }
+            provider = new { sort = "price" },
+            // Razonamiento corto: se cobra como salida. "low" conserva algo de análisis para leer estudios.
+            reasoning = new { effort = ReasoningEffort }
         }, options: new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var response = await http.SendAsync(request, cancellation);
         var json = await response.Content.ReadAsStringAsync(cancellation);

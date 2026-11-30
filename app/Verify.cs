@@ -208,6 +208,7 @@ internal static class Verify
                 var messages = payload.GetProperty("messages");
                 if (payload.GetProperty("model").GetString() != AiSettings.DefaultModel ||
                     payload.GetProperty("provider").GetProperty("sort").GetString() != "price" ||
+                    payload.GetProperty("reasoning").GetProperty("effort").GetString() != "low" ||
                     messages[0].GetProperty("role").GetString() != "system" ||
                     messages[1].GetProperty("content").GetString() != "¿Qué se estudió?")
                     throw new InvalidOperationException("The OpenRouter payload had the wrong conversation.");
