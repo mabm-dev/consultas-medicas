@@ -12,6 +12,7 @@ const TIPOS_ANOTACION = ["Síntomas", "Cita", "Tratamiento", "Nota"];
 const LADO_FOTO = 2400;
 
 let datosCuaderno = null; // { area, version, cuaderno }
+const PARTES = [["sub-resultados", "resultados"], ["sub-informes", "informes"], ["sub-linea", "linea"], ["sub-idi", "idi"], ["sub-consulta", "consulta"]];
 let parte = "resultados";
 let guardando = false;
 
@@ -128,7 +129,7 @@ function reducirFoto(archivo) {
 // ---------- Pintar ----------
 
 function pintarCuaderno() {
-  for (const [id, nombre] of [["sub-resultados", "resultados"], ["sub-informes", "informes"], ["sub-linea", "linea"]]) {
+  for (const [id, nombre] of PARTES) {
     $(id).classList.toggle("activa", parte === nombre);
     $(id).setAttribute("aria-selected", parte === nombre ? "true" : "false");
   }
@@ -140,6 +141,8 @@ function pintarCuaderno() {
   }
   if (parte === "resultados") pintarResultados(zona);
   else if (parte === "informes") pintarInformes(zona);
+  else if (parte === "idi") pintarIdi(zona);
+  else if (parte === "consulta") pintarConsulta(zona);
   else pintarLinea(zona);
 }
 
@@ -359,6 +362,6 @@ window.abrirCuaderno = () => {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-  for (const [id, nombre] of [["sub-resultados", "resultados"], ["sub-informes", "informes"], ["sub-linea", "linea"]])
-    $(id).addEventListener("click", () => { parte = nombre; avisar(""); pintarCuaderno(); });
+  for (const [id, nombre] of PARTES)
+    $(id).addEventListener("click", () => { parte = nombre; fichaEditando = null; avisar(""); pintarCuaderno(); });
 });

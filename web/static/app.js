@@ -250,7 +250,23 @@ function accionesRespuesta(turno) {
   enviarla.className = "boton secundario pequeno";
   enviarla.textContent = "Enviar";
   enviarla.addEventListener("click", () => enviarRespuesta(turno));
-  fila.append(oir, enviarla);
+  const guardarla = document.createElement("button");
+  guardarla.type = "button";
+  guardarla.className = "boton secundario pequeno";
+  guardarla.textContent = "Guardar en I+D";
+  guardarla.addEventListener("click", async () => {
+    guardarla.disabled = true;
+    const respuesta = turno.respuesta.replace(/\n*\[Respuesta cortada[^\]]*\]\s*$/, "").trim();
+    const lineas = turno.pregunta.split("\n").map((l) => l.trim()).filter(Boolean);
+    const deEstudio = lineas.length > 1 && lineas[0].startsWith("Explícame este estudio");
+    const enlace = (turno.pregunta.match(/https:\/\/\S+/) || [""])[0];
+    const texto = await window.guardarEnIdi({ Title: titulo(turno.pregunta).slice(0, 300), Status: "Resumida",
+      Question: deEstudio ? "¿Qué aporta este estudio?" : turno.pregunta.slice(0, 5000), Findings: respuesta.slice(0, 50000),
+      Source: enlace, ReviewedOn: hoy(), Population: null, OpenQuestions: null, AdvanceLinks: null }, (t) => t.Findings === respuesta);
+    mostrarEstado(texto, !texto.startsWith("Guardado") && !texto.startsWith("Ya"));
+    guardarla.disabled = false;
+  });
+  fila.append(oir, enviarla, guardarla);
   return fila;
 }
 
@@ -432,7 +448,20 @@ function pintarEstudios(datos) {
     fuente.target = "_blank";
     fuente.rel = "noopener noreferrer";
     fuente.textContent = "Leer fuente";
-    acciones.append(explicar, fuente);
+    const guardarlo = document.createElement("button");
+    guardarlo.type = "button";
+    guardarlo.className = "boton secundario pequeno";
+    guardarlo.textContent = "Guardar en I+D";
+    guardarlo.addEventListener("click", async () => {
+      guardarlo.disabled = true;
+      const cita = [estudio.autores, estudio.revista, estudio.anio].filter(Boolean).join(" · ");
+      const texto = await window.guardarEnIdi({ Title: estudio.titulo.slice(0, 300), Status: "Pendiente", Question: "¿Qué aporta este estudio?",
+        Findings: `${estudio.tipo} · ${cita}`, Source: estudio.enlace, ReviewedOn: null, Population: null, OpenQuestions: null, AdvanceLinks: null },
+        (t) => t.Source === estudio.enlace);
+      mostrarEstado(texto, !texto.startsWith("Guardado") && !texto.startsWith("Ya"), "estado-estudios");
+      guardarlo.disabled = false;
+    });
+    acciones.append(explicar, fuente, guardarlo);
     caja.append(tipo, nombre, cita, extracto, acciones);
     zona.append(caja);
   }

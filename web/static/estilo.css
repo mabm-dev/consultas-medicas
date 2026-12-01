@@ -113,7 +113,16 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 /* Mi cuaderno */
 .con-datos { display: flex; gap: 8px; align-items: center; font-size: .85rem; color: var(--apagado); margin: 0 2px 6px; }
 .con-datos input { width: 22px; height: 22px; accent-color: var(--acento); }
-.subpestanas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.subpestanas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.subpestanas .subpestana { flex: 1 1 30%; padding: 0 8px; }
+.ficha .pregunta-ficha { font-weight: 600; margin: 0; }
+.ficha .hallazgo { font-size: .95rem; }
+.ficha .hallazgo p { margin: 0 0 6px; }
+.ficha .hallazgo h2, .ficha .hallazgo h3 { font-size: 1rem; margin: 6px 0 2px; }
+.ficha .hallazgo ul, .ficha .hallazgo ol { margin: 0 0 6px; padding-left: 22px; }
+.grupo-consulta { font-size: 1rem; color: var(--acento); margin: 10px 0 4px; }
+.elemento-consulta { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--linea); font-size: .9rem; }
+.elemento-consulta input { width: 22px; height: 22px; flex: none; accent-color: var(--acento); margin-top: 2px; }
 .subpestana { font-family: inherit; font-size: .85rem; font-weight: 600; min-height: 46px; border: 1px solid var(--linea);
   background: var(--superficie); color: var(--apagado); border-radius: 12px; }
 .subpestana.activa { color: #fff; background: var(--acento); border-color: var(--acento); }

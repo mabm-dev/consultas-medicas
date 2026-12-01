@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.4.0 · 1 de diciembre de 2026
+
+- **I+D** en el iPhone: ver, crear, editar y borrar fichas (las mismas que en Windows), y **Guardar en I+D** desde Estudios y desde cada respuesta de la IA.
+- **Mi consulta** en el iPhone: preguntas y notas, elegir qué llevar (resultados, informes, anotaciones y lecturas), «Marcar lo de los últimos 3 meses» y **Compartir PDF** o texto. El PDF lo genera el servidor con el diseño del de Windows.
+- El servidor comprueba también las fichas de I+D al guardar el cuaderno.
+
 ## Windows 1.12.0 · 1 de diciembre de 2026
 
 - Los cuadernos de Hipoacusia, EPOC y EII-Chron se comparten con el iPhone a través del servidor `eii-salud` cuando el equipo usa ese servidor para la IA: se traen al abrir y se suben al guardar, sin pisar los cambios de otro equipo.

@@ -146,13 +146,29 @@ def validar(cuaderno) -> dict:
         linea.append({"Id": _guid(e.get("Id")), "Date": _fecha(e.get("Date")), "Kind": _texto(e.get("Kind"), "Kind", 60, False),
                       "Title": _texto(e.get("Title"), "Title", 300, False), "Notes": _texto(e.get("Notes", ""), "Notes", 20000)})
 
-    # Las fichas de I+D las gestiona Windows: se conservan tal cual, comprobando solo lo básico.
-    fichas = []
+    # Las fichas de I+D, con los campos del Topic de Windows.
+    fichas, ids_fichas = [], set()
     for t in listas["Topics"]:
         if not isinstance(t, dict):
             raise ErrorCuaderno("Una ficha de I+D no es válida.")
-        _guid(t.get("Id"))
-        fichas.append(t)
+        enlaces = t.get("AdvanceLinks")
+        if enlaces is not None and (not isinstance(enlaces, list) or len(enlaces) > 50 or
+                                    not all(isinstance(e, str) and len(e) <= 2000 for e in enlaces)):
+            raise ErrorCuaderno("Los avances vinculados de una ficha no son válidos.")
+        ficha = {
+            "Id": _guid(t.get("Id")), "Title": _texto(t.get("Title"), "Title", 300, False),
+            "Status": _texto(t.get("Status"), "Status", 60, False), "Question": _texto(t.get("Question", ""), "Question", 5000),
+            "Findings": _texto(t.get("Findings", ""), "Findings", 50000), "Source": _texto(t.get("Source", ""), "Source", 2000),
+            "ReviewedOn": _fecha(t.get("ReviewedOn"), "ReviewedOn", True),
+            "Population": _opcional(t.get("Population"), "Population", 5000),
+            "OpenQuestions": _opcional(t.get("OpenQuestions"), "OpenQuestions", 5000), "AdvanceLinks": enlaces,
+        }
+        if ficha["Id"] in ids_fichas:
+            raise ErrorCuaderno("Hay dos fichas de I+D con el mismo identificador.")
+        ids_fichas.add(ficha["Id"])
+        fichas.append(ficha)
+    if any(r["TopicId"] is not None and r["TopicId"] not in ids_fichas for r in informes):
+        raise ErrorCuaderno("Un informe apunta a una ficha de I+D que no existe.")
     consulta = _texto(cuaderno.get("Consultation", ""), "Consultation", 50000)
     return {"Readings": resultados, "Reports": informes, "Topics": fichas, "Timeline": linea, "Consultation": consulta}
 

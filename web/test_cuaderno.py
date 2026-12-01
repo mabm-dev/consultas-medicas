@@ -49,7 +49,8 @@ def ejemplo(foto: str | None = None, pdf: str | None = None) -> dict:
         "Reports": informes,
         "Timeline": [{"Id": nuevo_id(), "Date": "2026-11-09", "Kind": "Síntomas", "Title": "Cansancio", "Notes": "Por las tardes"}],
         "Topics": [{"Id": nuevo_id(), "Title": "Ficha de Windows", "Status": "Pendiente", "Question": "¿?", "Findings": "",
-                    "Source": "", "Extra": "se conserva"}],
+                    "Source": "", "ReviewedOn": None, "Population": None, "OpenQuestions": None,
+                    "AdvanceLinks": ["https://pubmed.ncbi.nlm.nih.gov/1/"]}],
         "Consultation": "Preguntar por la ferritina",
     }
 
@@ -69,7 +70,7 @@ class PruebasAlmacen(unittest.TestCase):
         leido = self.almacen.leer("epoc")
         self.assertEqual(leido["version"], 1)
         self.assertEqual(leido["cuaderno"]["Readings"][1]["Value"], 150.5)
-        self.assertEqual(leido["cuaderno"]["Topics"][0]["Extra"], "se conserva")
+        self.assertEqual(leido["cuaderno"]["Topics"][0]["AdvanceLinks"], ["https://pubmed.ncbi.nlm.nih.gov/1/"])
         self.assertEqual(self.almacen.leer("hipoacusia")["version"], 0)
         with self.assertRaises(cuaderno.ErrorCuaderno) as fallo:
             self.almacen.guardar("epoc", 0, datos)  # otro equipo guardó antes
@@ -119,6 +120,10 @@ class PruebasAlmacen(unittest.TestCase):
             lambda d: d["Reports"].append(dict(d["Reports"][0])),
             lambda d: d["Timeline"].append("texto"),
             lambda d: d.update(Readings="nada"),
+            lambda d: d["Topics"][0].update(Title=""),
+            lambda d: d["Topics"][0].update(ReviewedOn="ayer"),
+            lambda d: d["Topics"][0].update(AdvanceLinks="x"),
+            lambda d: d["Reports"][0].update(TopicId=nuevo_id()),
         ):
             datos = ejemplo()
             cambio(datos)
@@ -229,6 +234,45 @@ class PruebasApi(unittest.TestCase):
         self.assertNotIn("Datos del cuaderno", Simulado.recibidas[-1][1]["messages"][0]["content"])
         self.pedir("/api/preguntar", {"area": "hipoacusia", "mensajes": mensajes, "con_datos": True})
         self.assertNotIn("Datos del cuaderno", Simulado.recibidas[-1][1]["messages"][0]["content"])
+
+
+class PruebasPdf(unittest.TestCase):
+    def test_estructura_y_paginas(self):
+        import re
+        import pdf
+        elementos = [{"grupo": "Resultados", "titulo": f"18 nov 2026 · Calprotectina · {i} µg/g", "detalle": "Rango 0–50"}
+                     for i in range(60)]
+        datos = pdf.consulta_pdf("EII-Chron", "1 dic 2026", "¿Qué pasa con la ñ?", elementos)
+        self.assertTrue(datos.startswith(b"%PDF-1.4") and datos.rstrip().endswith(b"%%EOF"))
+        paginas = datos.count(b"/Type /Page ")
+        self.assertGreaterEqual(paginas, 3)
+        self.assertIn(f"/Count {paginas}".encode(), datos)
+        # Cada entrada de la tabla xref apunta exactamente al comienzo de su objeto.
+        inicio = int(re.search(rb"startxref\n(\d+)", datos).group(1))
+        tabla = datos[inicio:].split(b"\n")
+        cantidad = int(tabla[1].split()[1])
+        for numero, linea in enumerate(tabla[3:3 + cantidad - 1], start=1):
+            posicion = int(linea[:10])
+            self.assertTrue(datos[posicion:].startswith(f"{numero} 0 obj".encode()), numero)
+        self.assertIn("(\xbfQu\xe9 pasa con la \xf1?)".encode("latin-1"), datos)  # WinAnsi
+        self.assertIn(b"\xb5g/g", datos)
+
+    def test_cortar_lineas(self):
+        import pdf
+        lineas = pdf.cortar("palabra " * 40 + "https://" + "x" * 300, 10, 200)
+        self.assertTrue(all(pdf.ancho(l, 10) <= 200 for l in lineas))
+        self.assertEqual(" ".join(lineas).replace(" ", ""), ("palabra" * 40 + "https://" + "x" * 300))
+
+
+class PruebasPdfApi(PruebasApi):
+    def test_pdf_por_la_api(self):
+        cuerpo = {"area": "epoc", "fecha": "1 dic 2026", "notas": "Preguntar por el inhalador",
+                  "elementos": [{"grupo": "Resultados", "titulo": "FEV1 · 1,85 L", "detalle": ""}]}
+        estado, cabeceras, datos = self.pedir("/api/consulta-pdf", cuerpo)
+        self.assertEqual((estado, cabeceras["Content-Type"]), (200, "application/pdf"))
+        self.assertTrue(datos.startswith(b"%PDF") and b"(EPOC)" in datos.upper() or b"EPOC" in datos)
+        self.assertEqual(self.pedir("/api/consulta-pdf", {"area": "epoc", "notas": " ", "elementos": []})[0], 400)
+        self.assertEqual(self.pedir("/api/consulta-pdf", {"area": "epoc", "elementos": [{"grupo": 5}]})[0], 400)
 
 
 if __name__ == "__main__":

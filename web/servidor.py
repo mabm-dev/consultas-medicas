@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import cuaderno
+import pdf
 
 MODELO = os.environ.get("EII_MODELO", "deepseek/deepseek-v4.1-flash-1017")
 OPENROUTER_URL = os.environ.get("EII_OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions")
@@ -436,6 +437,27 @@ def api_estudios(datos: dict) -> dict:
     return {"buscado_como": buscado_como, "total": total, "estudios": estudios}
 
 
+def api_consulta_pdf(datos: dict) -> bytes:
+    """El resumen de Mi consulta en PDF con lo que se ha elegido en el teléfono (no lee nada del cuaderno)."""
+    def texto(valor, maximo):
+        if not isinstance(valor, str) or len(valor) > maximo:
+            raise ErrorVisible("El resumen no tiene un formato válido.", 400)
+        return valor
+
+    elementos = datos.get("elementos")
+    if not isinstance(elementos, list) or len(elementos) > 2000:
+        raise ErrorVisible("El resumen no tiene un formato válido.", 400)
+    limpios = [{"grupo": texto(e.get("grupo"), 100), "titulo": texto(e.get("titulo"), 1000),
+                "detalle": texto(e.get("detalle", ""), 5000)} for e in elementos if isinstance(e, dict)]
+    if len(limpios) != len(elementos):
+        raise ErrorVisible("El resumen no tiene un formato válido.", 400)
+    notas = texto(datos.get("notas", ""), 50000)
+    if not limpios and not notas.strip():
+        raise ErrorVisible("Elige al menos un elemento o escribe una pregunta para el resumen.", 400)
+    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
+    return pdf.consulta_pdf(CUADERNOS[area]["nombre"], texto(datos.get("fecha", ""), 40), notas, limpios)
+
+
 def api_guardar_cuaderno(datos: dict) -> dict:
     area = datos.get("area")
     try:
@@ -551,7 +573,7 @@ class Manejador(BaseHTTPRequestHandler):
             self.subir_documento()
             return
         accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
-                  "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno}.get(ruta)
+                  "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno, "/api/consulta-pdf": api_consulta_pdf}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return
@@ -576,6 +598,21 @@ class Manejador(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             responder(400, {"error": "La petición no es válida."})
+            return
+        if accion is api_consulta_pdf:
+            try:
+                documento = api_consulta_pdf(datos)
+            except ErrorVisible as error:
+                self.responder_json(error.estado, {"error": error.texto})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Length", str(len(documento)))
+            self.send_header("Content-Disposition", 'attachment; filename="Resumen-consulta.pdf"')
+            self.send_header("Cache-Control", "no-store")
+            self.cabeceras_seguridad()
+            self.end_headers()
+            self.wfile.write(documento)
             return
         if accion is pasarela:
             try:
