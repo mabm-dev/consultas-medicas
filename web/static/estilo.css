@@ -179,3 +179,6 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 .fila-hora input { max-width: 160px; }
 .fila-dia { font: inherit; font-size: .9rem; background: none; border: 0; color: var(--tinta); text-align: left; padding: 8px 0; width: 100%; }
 .medicamento p { margin: 0; }
+.comparacion { display: grid; gap: 2px; }
+.fila-comparacion { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--linea); font-size: .9rem; }
+.fila-comparacion .cambio { font-weight: 700; color: var(--acento); }

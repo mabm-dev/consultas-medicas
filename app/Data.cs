@@ -180,7 +180,14 @@ internal static class ReferenceMaterial
                 new(Guid.NewGuid(), new(2026, 11, 24), "Cita", "Consulta de seguimiento", "Llevar las dos últimas analíticas.")
             ],
             Topics = Topics(),
-            Consultation = "¿Cómo encajan los cambios en los resultados con mis síntomas y con las pruebas anteriores?"
+            Consultation = "¿Cómo encajan los cambios en los resultados con mis síntomas y con las pruebas anteriores?",
+            Daily = Enumerable.Range(0, 14).Select(i => new DailyEntry(Guid.NewGuid(), new DateOnly(2026, 11, 30).AddDays(-i),
+                2 + i % 4, 2 + i % 3, i == 5, 4 + i % 3, 6 - i % 2, i == 0 ? "Día de ejemplo" : null)).ToList(),
+            Medications =
+            [
+                new(Guid.NewGuid(), "Medicamento de ejemplo", "50 mg", "con el desayuno", ["08:00"], new(2026, 1, 1), null, true, ""),
+                new(Guid.NewGuid(), "Tratamiento anterior (ficticio)", "1 g", "", [], new(2025, 3, 1), new(2025, 12, 31), false, "")
+            ]
         };
     }
 }

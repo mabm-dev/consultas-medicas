@@ -7,6 +7,18 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.7.0 · 1 de diciembre de 2026
+
+- El **atajo de voz** conoce lo apuntado: medicación, tomas de hoy, próximas citas, resultados y diario.
+- **Comparar dos fechas** en Resultados, con las reglas de Windows (misma unidad y método; sin método en ninguno de los dos, se resta con aviso). Campo opcional «Método o laboratorio».
+- Las marcas de «Tomada» se guardan en el servidor (sin conexión, en el teléfono).
+- **Resumen semanal** por Matrix cada domingo a las 20:00: tomas, diario y citas de la semana siguiente.
+
+## Windows 1.14.0 · 1 de diciembre de 2026
+
+- Apartados **Diario** y **Medicación** en el cuaderno: ver y editar desde el PC lo que se apunta en el iPhone, con gráficas de los últimos 60 días.
+- Los datos de ejemplo incluyen un diario y medicación ficticios.
+
 ## Web 1.6.0 · 1 de diciembre de 2026
 
 - Pantalla **Hoy**, la primera al abrir: medicación de hoy de todos los cuadernos con «Tomada», «Apuntar cómo estoy hoy», próximas citas y accesos rápidos a preguntar, foto de un informe, preparar la consulta y medicación.

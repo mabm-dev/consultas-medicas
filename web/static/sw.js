@@ -1,7 +1,7 @@
 "use strict";
 // Guarda la app para que se abra aunque falle la red un momento. Primero la red, así siempre llega la última versión.
 // Las preguntas (/api) nunca se guardan.
-const CACHE = "eii-chron-web-8";
+const CACHE = "eii-chron-web-10";
 const PIEZAS = ["/", "/estilo.css", "/app.js", "/cuaderno.js", "/consulta.js", "/diario.js", "/hoy.js", "/manifest.webmanifest", "/icono-180.png", "/icono-192.png", "/icono-512.png"];
 
 self.addEventListener("install", (evento) => {

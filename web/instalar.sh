@@ -22,6 +22,7 @@ install -m 644 "$ORIGEN/aviso.py" /opt/eii-chron-web/aviso.py
 install -m 644 "$ORIGEN/cuaderno.py" /opt/eii-chron-web/cuaderno.py
 install -m 644 "$ORIGEN/pdf.py" /opt/eii-chron-web/pdf.py
 install -m 644 "$ORIGEN/avisos.py" /opt/eii-chron-web/avisos.py
+install -m 644 "$ORIGEN/resumen.py" /opt/eii-chron-web/resumen.py
 rm -f /opt/eii-chron-web/static/*
 install -m 644 "$ORIGEN"/static/* /opt/eii-chron-web/static/
 
@@ -48,10 +49,13 @@ chmod 600 /etc/eii-chron-web.env
 install -m 644 "$ORIGEN/eii-chron-web.service" /etc/systemd/system/eii-chron-web.service
 install -m 644 "$ORIGEN/eii-chron-aviso.service" /etc/systemd/system/eii-chron-aviso.service
 install -m 644 "$ORIGEN/eii-chron-aviso.timer" /etc/systemd/system/eii-chron-aviso.timer
+install -m 644 "$ORIGEN/eii-chron-resumen.service" /etc/systemd/system/eii-chron-resumen.service
+install -m 644 "$ORIGEN/eii-chron-resumen.timer" /etc/systemd/system/eii-chron-resumen.timer
 [ -f /etc/eii-chron-aviso.env ] && chown root:root /etc/eii-chron-aviso.env && chmod 600 /etc/eii-chron-aviso.env
 systemctl daemon-reload
 systemctl enable --quiet eii-chron-web
 systemctl enable --quiet --now eii-chron-aviso.timer
+systemctl enable --quiet --now eii-chron-resumen.timer
 systemctl restart eii-chron-web
 sleep 2
 if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8095/salud", timeout=5)'; then

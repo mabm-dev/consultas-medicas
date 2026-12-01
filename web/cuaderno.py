@@ -322,6 +322,50 @@ class Almacen:
         return json.loads(cabecera)["tipo"], datos
 
 
+TOMA = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\|([01]\d|2[0-3]):[0-5]\d$")
+
+
+class Tomas:
+    """Las tomas marcadas como «Tomada» en el iPhone: {día: ["idMedicamento|HH:MM", ...]}, aparte del cuaderno.
+
+    Solo guarda identificadores y horas (no nombres), en la carpeta de datos del servicio. Se conservan 120 días.
+    """
+
+    def __init__(self, carpeta: Path):
+        self.ruta = carpeta / "tomas.json"
+        self.cerrojo = threading.Lock()
+
+    def leer(self) -> dict:
+        try:
+            datos = json.loads(self.ruta.read_text(encoding="utf-8"))
+            return datos if isinstance(datos, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def del_dia(self, dia: str) -> list[str]:
+        _fecha(dia, "dia")
+        return sorted(self.leer().get(dia, []))
+
+    def marcar(self, dia: str, clave: str, tomada: bool):
+        _fecha(dia, "dia")
+        if not isinstance(clave, str) or not TOMA.match(clave) or not isinstance(tomada, bool):
+            raise ErrorCuaderno("La toma no es válida.")
+        import datetime
+        limite = (datetime.date.fromisoformat(dia) - datetime.timedelta(days=120)).isoformat()
+        with self.cerrojo:
+            datos = {d: v for d, v in self.leer().items() if d >= limite}
+            claves = set(datos.get(dia, []))
+            if tomada:
+                claves.add(clave)
+            else:
+                claves.discard(clave)
+            datos[dia] = sorted(claves)
+            self.ruta.parent.mkdir(parents=True, exist_ok=True)
+            temporal = self.ruta.with_name(f".{secrets.token_hex(6)}.tmp")
+            temporal.write_text(json.dumps(datos), encoding="utf-8")
+            os.replace(temporal, self.ruta)
+
+
 def resumen_para_ia(cuaderno: dict, maximo: int = 8000, hoy: str | None = None) -> str:
     """Los datos del cuaderno en texto, para que la IA los tenga en cuenta: lo más reciente primero y acotado."""
     import datetime
@@ -356,6 +400,11 @@ def resumen_para_ia(cuaderno: dict, maximo: int = 8000, hoy: str | None = None) 
         for e in linea:
             notas = f": {e['Notes'][:300]}" if e.get("Notes") else ""
             partes.append(f"- {e['Date']} · {e['Kind']} · {e['Title']}{notas}")
+    citas = sorted((e for e in cuaderno.get("Timeline", []) if e.get("Kind") == "Cita" and e["Date"] >= hoy),
+                   key=lambda e: e["Date"])[:5]
+    if citas:
+        partes.append("Próximas citas:")
+        partes.extend(f"- {e['Date']} · {e['Title']}" + (f": {e['Notes'][:200]}" if e.get("Notes") else "") for e in citas)
     informes = sorted(cuaderno.get("Reports", []), key=lambda r: r["Date"], reverse=True)[:30]
     if informes:
         partes.append("Informes guardados:")

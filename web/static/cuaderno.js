@@ -148,6 +148,56 @@ function pintarCuaderno() {
   else pintarLinea(zona);
 }
 
+/** La diferencia entre dos mediciones, con las reglas de Windows (DateComparison.cs), salvo que si ninguna de las dos
+ *  tiene método se resta igualmente con un aviso: en el iPhone el método suele quedarse sin apuntar. */
+function diferencia(antes, despues) {
+  if (!antes.length || !despues.length) return { cambio: null, motivo: "Solo figura en una fecha." };
+  if (antes.length !== 1 || despues.length !== 1) return { cambio: null, motivo: "Hay varias mediciones en una fecha." };
+  const [a, b] = [antes[0], despues[0]];
+  if (a.Unit !== b.Unit) return { cambio: null, motivo: "Unidades distintas." };
+  const [ma, mb] = [(a.Method || "").trim().toLowerCase(), (b.Method || "").trim().toLowerCase()];
+  if (Boolean(ma) !== Boolean(mb)) return { cambio: null, motivo: "Falta el método en una de las dos." };
+  if (ma !== mb) return { cambio: null, motivo: "Métodos distintos." };
+  if (a.Qualifier || b.Qualifier || a.ReportedValue || b.ReportedValue) return { cambio: null, motivo: "Uno de los valores es un límite." };
+  return { cambio: Math.round((b.Value - a.Value) * 1e6) / 1e6, motivo: ma ? "" : "Método sin registrar: compáralo con cautela." };
+}
+
+function tarjetaComparar(resultados) {
+  const dias = [...new Set(resultados.map((r) => r.Date))].sort().reverse();
+  if (dias.length < 2) return null;
+  const opciones = () => dias.map((d) => el("option", { value: d, texto: fecha(d) }));
+  const primera = el("select", { "aria-label": "Fecha anterior" }, ...opciones());
+  const segunda = el("select", { "aria-label": "Fecha posterior" }, ...opciones());
+  primera.value = dias[1];
+  segunda.value = dias[0];
+  const tabla = el("div", { clase: "comparacion" });
+  const pintar = () => {
+    tabla.replaceChildren();
+    const [desde, hasta] = [primera.value, segunda.value].sort();
+    const marcadores = [...new Set(resultados.filter((r) => r.Date === desde || r.Date === hasta).map((r) => r.Marker.trim()))]
+      .sort((x, y) => x.localeCompare(y, "es"));
+    for (const m of marcadores) {
+      const de = (d) => resultados.filter((r) => r.Date === d && r.Marker.trim().toLowerCase() === m.toLowerCase());
+      const [a, b] = [de(desde), de(hasta)];
+      const { cambio, motivo } = diferencia(a, b);
+      const valor = (lista) => lista.length ? lista.map((r) => `${valorTexto(r)} ${r.Unit}`.trim()).join(" / ") : "—";
+      const flecha = cambio === null ? "" : cambio > 0 ? "▲ " : cambio < 0 ? "▼ " : "= ";
+      const unidad = (b[0] || a[0])?.Unit || "";
+      tabla.append(el("div", { clase: "fila-comparacion" },
+        el("strong", { texto: m }),
+        el("span", { texto: `${valor(a)} → ${valor(b)}` }),
+        el("span", { clase: cambio === null ? "nota" : "cambio", texto: cambio === null ? motivo
+          : `${flecha}${cambio > 0 ? "+" : ""}${numero(cambio)} ${unidad}`.trim() + (motivo ? ` · ${motivo}` : "") })));
+    }
+    if (desde === hasta) tabla.prepend(el("p", { clase: "nota", texto: "Elige dos fechas distintas." }));
+  };
+  primera.addEventListener("change", pintar);
+  segunda.addEventListener("change", pintar);
+  pintar();
+  return el("article", { clase: "tarjeta" }, el("h2", { clase: "titulo-tarjeta", texto: "Comparar dos fechas" }),
+    el("div", { clase: "opciones" }, campo("Antes", primera), campo("Después", segunda)), tabla);
+}
+
 function pintarResultados(zona) {
   const resultados = datosCuaderno.cuaderno.Readings;
   const marcadores = [...new Set(resultados.map((r) => r.Marker))].sort((a, b) => a.localeCompare(b, "es"));
@@ -157,26 +207,31 @@ function pintarResultados(zona) {
   const unidad = el("input", { maxlength: "50", placeholder: "µg/g" });
   const dia = el("input", { type: "date", value: hoy(), max: hoy(), required: true });
   const rango = el("input", { maxlength: "200", placeholder: "Opcional, por ejemplo 0–50" });
+  const metodo = el("input", { maxlength: "200", placeholder: "Opcional: el que pone el informe o el laboratorio" });
   marcador.addEventListener("change", () => {
     const anterior = resultados.filter((r) => r.Marker.toLowerCase() === marcador.value.trim().toLowerCase()).at(-1);
     if (anterior && !unidad.value) unidad.value = anterior.Unit;
     if (anterior && !rango.value) rango.value = anterior.Range;
+    if (anterior && !metodo.value && anterior.Method) metodo.value = anterior.Method;
   });
   const formulario = el("form", { clase: "tarjeta" },
     el("h2", { clase: "titulo-tarjeta", texto: "Apuntar un resultado" }), lista,
     campo("Prueba o marcador", marcador),
     el("div", { clase: "opciones" }, campo("Valor", valor), campo("Unidad", unidad)),
-    campo("Fecha en que se realizó la prueba", dia), campo("Rango", rango),
+    campo("Fecha en que se realizó la prueba", dia), campo("Rango", rango), campo("Método o laboratorio", metodo),
     el("button", { clase: "boton principal", type: "submit", texto: "Guardar resultado" }));
   formulario.addEventListener("submit", async (evento) => {
     evento.preventDefault();
     const partes = valor.value.trim().replace(",", ".").match(/^([<>]=?)?\s*(\d+(\.\d+)?)$/);
     if (!marcador.value.trim() || !partes || !dia.value) return avisar("Escribe el marcador, un valor numérico (por ejemplo 210 o <5) y la fecha.", true);
     const nuevo = { Id: nuevoId(), Date: dia.value, Marker: marcador.value.trim(), Value: Number(partes[2]), Unit: unidad.value.trim(),
-      Range: rango.value.trim(), ReportId: null, Page: null, Qualifier: partes[1] || null, ReportedValue: null, Method: null };
+      Range: rango.value.trim(), ReportId: null, Page: null, Qualifier: partes[1] || null, ReportedValue: null,
+      Method: metodo.value.trim() || null };
     if (await cambiarCuaderno((c) => c.Readings.push(nuevo), "Resultado guardado.")) window.scrollTo({ top: 0 });
   });
   zona.append(formulario);
+  const comparar = tarjetaComparar(resultados);
+  if (comparar) zona.append(comparar);
 
   const grupos = new Map();
   for (const r of resultados) {

@@ -111,7 +111,7 @@ internal sealed partial class MainWindow : Window
         navigation.Children.Clear();
         Add(navigation, Text(Area.Name, 23, Ink, true), 2);
         Add(navigation, Text(Area.Label, 12, Muted), 27);
-        foreach (var name in new[] { "Vista general", "Mis informes", "Comparar", "Línea de tiempo", "Avances", "I+D", "Mi consulta", "Copias de seguridad" })
+        foreach (var name in new[] { "Vista general", "Mis informes", "Comparar", "Diario", "Medicación", "Línea de tiempo", "Avances", "I+D", "Mi consulta", "Copias de seguridad" })
         {
             var button = Action(name, () => Navigate(name), name == destination, Icons[name]);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -128,6 +128,8 @@ internal sealed partial class MainWindow : Window
             case "Mis informes": ShowReports(); break;
             case "Comparar": ShowComparison(); break;
             case "Línea de tiempo": ShowTimeline(); break;
+            case "Diario": ShowDiary(); break;
+            case "Medicación": ShowMedication(); break;
             case "Avances": ShowAdvances(); break;
             case "I+D": ShowResearch(); break;
             case "Mi consulta": ShowConsultation(); break;
@@ -140,7 +142,8 @@ internal sealed partial class MainWindow : Window
     {
         ["Vista general"] = "\uE80F", ["Mis informes"] = "\uE8A5", ["Comparar"] = "\uE9D9",
         ["Avances"] = "\uE734", ["I+D"] = "\uE721", ["Mi consulta"] = "\uE70B",
-        ["Línea de tiempo"] = "\uE823", ["Copias de seguridad"] = "\uE74E"
+        ["Línea de tiempo"] = "\uE823", ["Copias de seguridad"] = "\uE74E",
+        ["Diario"] = "\uE70F", ["Medicación"] = "\uEB51"
     };
 
     private void ShowOverview()

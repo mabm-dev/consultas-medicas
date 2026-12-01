@@ -110,7 +110,7 @@ internal static class Verify
             VerifyVisible("Consulta a la IA");
             Click("Inicio");
             VerifyHomeWithoutChat();
-            foreach (var name in new[] { "Vista general", "Mis informes", "Comparar", "Línea de tiempo", "Avances", "I+D", "Mi consulta", "Copias de seguridad" })
+            foreach (var name in new[] { "Vista general", "Mis informes", "Comparar", "Diario", "Medicación", "Línea de tiempo", "Avances", "I+D", "Mi consulta", "Copias de seguridad" })
             {
                 window.ShowDemoForVerification(name);
                 Layout();
@@ -148,6 +148,23 @@ internal static class Verify
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bitmap));
             using (var file = File.Create(preview)) png.Save(file);
+            window.ShowDemoForVerification("Diario");
+            Layout();
+            VerifyVisible("Diario de síntomas");
+            if (Visuals((DependencyObject)window.Content).OfType<TrendPlot>().Count() < 3)
+                throw new InvalidOperationException("The diary charts are missing.");
+            Snapshot(".diary.png");
+            window.ShowDemoForVerification("Medicación");
+            Layout();
+            VerifyVisible("Lo que tomo ahora");
+            VerifyVisible("Lo que tomé antes");
+            Snapshot(".medication.png");
+            if (MainWindow.ParseTimes("8:00, 20:00 20:00") is not ["08:00", "20:00"] || MainWindow.ParseTimes("") is not [] ||
+                MainWindow.ParseTimes("25:00") is not null || MainWindow.ParseTimes("ocho") is not null)
+                throw new InvalidOperationException("Medication times are parsed wrongly.");
+            if (MainWindow.DailyLine(new(Guid.NewGuid(), new(2026, 12, 1), 3, 2, true, null, 7, "Nota")) != "dolor 3 · 2 deposiciones · con sangre · ánimo 7 · Nota" ||
+                MainWindow.MedicationLine(new(Guid.NewGuid(), "X", "50 mg", "", ["08:00"], new(2026, 1, 1), null, true, "")) != "50 mg · aviso 08:00 · desde 1 ene 2026")
+                throw new InvalidOperationException("Diary or medication lines are wrong.");
             window.ShowDemoForVerification("Mi consulta");
             Layout();
             VerifyVisible("Síntomas, citas y cambios");

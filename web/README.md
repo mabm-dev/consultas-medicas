@@ -9,7 +9,7 @@ Una app web que se instala en la pantalla de inicio del iPhone y se abre como cu
 
 En el teléfono no hay que configurar nada: ni clave ni ajustes.
 
-También hay un **atajo de voz** con su propio icono, para preguntar hablando sin abrir la app: mira [ATAJO.md](ATAJO.md).
+También hay un **atajo de voz** con su propio icono, para preguntar hablando sin abrir la app: mira [ATAJO.md](ATAJO.md). El atajo conoce lo apuntado en los cuadernos (medicación, tomas de hoy, citas, resultados y diario), así que responde a «¿qué me toca tomar hoy?» o «¿cuándo es mi próxima cita?».
 
 ## Cómo funciona
 
@@ -34,6 +34,14 @@ icono de la pantalla de inicio e iOS 16.4 o posterior). El servidor (`avisos.py`
 una sola vez cada uno: la hora de cada toma de los medicamentos con «Avisarme», y las citas de la línea de tiempo la
 víspera a las 19:00 y el mismo día a las 9:00 (hora de Madrid). Las notificaciones van cifradas (Web Push, RFC 8291 y
 8292) por el servicio de Apple; las claves VAPID y las suscripciones están en `/var/lib/eii-chron-web`.
+
+## Resumen semanal
+
+Cada domingo a las 20:00 (hora de Madrid) `resumen.py` (`eii-chron-resumen.timer`) manda a la sala de Matrix del aviso
+diario un resumen de la semana: tomas marcadas como «Tomada» frente a las previstas, el diario (días apuntados, dolor,
+deposiciones, días con sangre, cansancio) y las citas de los próximos 7 días. Las marcas de «Tomada» se guardan en el
+servidor (`tomas.json`, solo identificadores y horas) para poder contarlas. Para verlo sin enviarlo:
+`python3 resumen.py --mostrar` (con las variables de `/etc/eii-chron-web.env`).
 
 ## El cuaderno en el servidor
 

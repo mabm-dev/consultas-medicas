@@ -12,6 +12,7 @@ corto y el mismo texto de contexto por cuaderno.
 
 from __future__ import annotations
 
+import datetime
 import html
 import json
 import mimetypes
@@ -127,6 +128,18 @@ def servicio_avisos() -> "avisos.Avisos":
             datos = almacen()
             _avisos = avisos.Avisos(datos.raiz, datos, os.environ.get("EII_URL_PUBLICA", "https://eii-salud.tail461237.ts.net"))
         return _avisos
+
+
+def tomas() -> "cuaderno.Tomas":
+    return cuaderno.Tomas(almacen().raiz)
+
+
+def api_marcar_toma(datos: dict) -> dict:
+    try:
+        tomas().marcar(datos.get("dia"), datos.get("clave"), datos.get("tomada"))
+        return {"ok": True}
+    except cuaderno.ErrorCuaderno as error:
+        raise ErrorVisible(error.texto, error.estado) from None
 
 
 def api_avisos(ruta: str, datos: dict) -> dict:
@@ -441,7 +454,50 @@ def api_rapida(datos: dict) -> str:
         raise ErrorVisible("La pregunta es demasiado larga para el atajo. Usa la app.", 400)
     # Sin cuaderno (o con uno desconocido) vale para todos: la IA deduce de cuál se trata.
     area = ALIAS.get(str(datos.get("area") or "").strip().lower(), "todos")
-    return texto_llano(preguntar_ia([{"role": "user", "content": pregunta.strip()}], area, breve=True))
+    return texto_llano(preguntar_ia([{"role": "user", "content": pregunta.strip()}], area, breve=True,
+                                    extra=datos_para_atajo(area)))
+
+
+def nombre_medicamento(ident: str) -> str:
+    for clave in CUADERNOS:
+        try:
+            for m in almacen().leer(clave)["cuaderno"].get("Medications", []):
+                if m["Id"] == ident:
+                    return m["Name"]
+        except Exception:  # noqa: BLE001
+            continue
+    return "medicamento"
+
+
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+         "diciembre"]
+
+
+def datos_para_atajo(area: str, ahora=None) -> str:
+    """Lo apuntado en los cuadernos, para que el atajo responda «¿qué me toca tomar hoy?» o «¿cuándo es mi cita?»."""
+    ahora = ahora or datetime.datetime.now(avisos.ZONA)
+    hoy = ahora.date().isoformat()
+    partes = []
+    for clave in (CUADERNOS if area == "todos" else [area]):
+        try:
+            resumen = cuaderno.resumen_para_ia(almacen().leer(clave)["cuaderno"], 3500, hoy=hoy)
+        except Exception:  # noqa: BLE001 - un cuaderno ilegible no impide responder
+            resumen = ""
+        if resumen:
+            partes.append(f"Cuaderno {CUADERNOS[clave]['nombre']}:\n{resumen}")
+    try:
+        marcadas = tomas().del_dia(hoy)
+    except Exception:  # noqa: BLE001
+        marcadas = []
+    if partes:
+        partes.append("Tomas de hoy marcadas como tomadas: " + (", ".join(m.split("|")[1] + " (" + nombre_medicamento(m.split("|")[0]) + ")"
+                                                                       for m in marcadas) if marcadas else "ninguna todavía") + ".")
+    if not partes:
+        return ""
+    fecha = f"{DIAS[ahora.weekday()]} {ahora.day} de {MESES[ahora.month - 1]} de {ahora.year}, {ahora:%H:%M}"
+    return (f"\n\nHoy es {fecha}. Si la pregunta es sobre su medicación, sus citas, sus resultados o cómo se ha "
+            "encontrado, responde con estos datos que ha apuntado ella (di la fecha del dato que uses):\n" + "\n\n".join(partes))
 
 
 def api_estudios(datos: dict) -> dict:
@@ -538,6 +594,14 @@ class Manejador(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 self.responder_json(503, {"error": "Los avisos no están disponibles en el servidor."})
             return
+        if ruta == "/api/tomas":
+            try:
+                self.responder_json(200, {"tomadas": tomas().del_dia(self.parametros().get("dia", ""))})
+            except cuaderno.ErrorCuaderno as error:
+                self.responder_json(error.estado, {"error": error.texto})
+            except Exception:  # noqa: BLE001
+                self.responder_json(500, {"error": "No se pudieron leer las tomas."})
+            return
         if ruta in ("/api/cuaderno", "/api/documento"):
             self.cuaderno_get(ruta)
             return
@@ -612,7 +676,7 @@ class Manejador(BaseHTTPRequestHandler):
                   "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno, "/api/consulta-pdf": api_consulta_pdf,
                   "/api/avisos/suscribir": lambda d: api_avisos("/api/avisos/suscribir", d),
                   "/api/avisos/baja": lambda d: api_avisos("/api/avisos/baja", d),
-                  "/api/avisos/prueba": lambda d: api_avisos("/api/avisos/prueba", d)}.get(ruta)
+                  "/api/avisos/prueba": lambda d: api_avisos("/api/avisos/prueba", d), "/api/tomas": api_marcar_toma}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return

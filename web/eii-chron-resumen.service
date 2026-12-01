@@ -1,0 +1,20 @@
+[Unit]
+Description=EII-Chron web: resumen semanal por Matrix
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=eii-web
+Group=eii-web
+WorkingDirectory=/opt/eii-chron-web
+# La clave del cuaderno (para leerlo) y la configuración de Matrix. Solo las lee root.
+EnvironmentFile=/etc/eii-chron-web.env
+EnvironmentFile=-/etc/eii-chron-aviso.env
+Environment=EII_DATOS=/var/lib/eii-chron-web
+ExecStart=/usr/bin/python3 -X utf8 /opt/eii-chron-web/resumen.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

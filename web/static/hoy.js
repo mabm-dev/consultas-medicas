@@ -14,6 +14,20 @@ function tomasMarcadas() {
   } catch { return {}; }
 }
 
+/** Las marcas de hoy: las del servidor (compartidas con el resumen semanal) o, sin conexión, las del teléfono. */
+async function tomasDeHoy() {
+  try {
+    const respuesta = await fetch(`/api/tomas?dia=${hoy()}`, { cache: "no-store" });
+    if (respuesta.ok) return new Set((await respuesta.json()).tomadas);
+  } catch { /* sin conexión */ }
+  return new Set(tomasMarcadas()[hoy()] || []);
+}
+
+async function guardarToma(clave, tomada) {
+  marcarToma(clave, tomada);
+  try { await llamar("/api/tomas", { dia: hoy(), clave, tomada }); } catch { /* queda en el teléfono */ }
+}
+
 function marcarToma(clave, tomada) {
   const datos = tomasMarcadas();
   const dia = hoy();
@@ -64,7 +78,7 @@ async function pintarHoy() {
   }
 
   // Tomas de hoy, de todos los cuadernos.
-  const marcadas = new Set(tomasMarcadas()[dia] || []);
+  const marcadas = await tomasDeHoy();
   const tomas = [];
   for (const [area, c] of Object.entries(cuadernos))
     for (const m of c.Medications || [])
@@ -80,7 +94,7 @@ async function pintarHoy() {
       const tarde = !tomada && t.hora <= ahora;
       const boton = el("button", { type: "button", clase: `boton ${tomada ? "secundario" : "principal"} toma-boton`,
         texto: tomada ? "Tomada ✓" : "Tomada", "aria-pressed": tomada ? "true" : "false",
-        onclick: () => { marcarToma(t.clave, !tomada); pintarHoy(); } });
+        onclick: async () => { boton.disabled = true; await guardarToma(t.clave, !tomada); pintarHoy(); } });
       lista.append(el("div", { clase: `toma${tomada ? " hecha" : ""}${tarde ? " tarde" : ""}` },
         el("span", { clase: "toma-hora", texto: t.hora }),
         el("span", { clase: "toma-nombre" }, el("strong", { texto: t.m.Name }), t.m.Dose ? ` · ${t.m.Dose}` : "",

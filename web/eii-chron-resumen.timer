@@ -1,0 +1,9 @@
+[Unit]
+Description=EII-Chron web: resumen semanal (domingo a las 20:00, hora de Madrid)
+
+[Timer]
+OnCalendar=Sun *-*-* 20:00:00 Europe/Madrid
+Persistent=true
+
+[Install]
+WantedBy=timers.target
