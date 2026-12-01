@@ -27,6 +27,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import cuaderno
+
 MODELO = os.environ.get("EII_MODELO", "deepseek/deepseek-v4.1-flash-1017")
 OPENROUTER_URL = os.environ.get("EII_OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions")
 EUROPEPMC_URL = os.environ.get("EII_EUROPEPMC_URL", "https://www.ebi.ac.uk/europepmc/webservices/rest/search")
@@ -34,7 +36,7 @@ MAX_TOKENS = 4000
 PRESUPUESTO = 24000  # bytes de conversación que se envían, como en Windows (AiThreadContext.Budget)
 MAX_PREGUNTA = 18000
 MAX_BUSQUEDA = 300
-MAX_CUERPO = 256 * 1024
+MAX_CUERPO = 6 * 1024 * 1024
 # Tope de llamadas a la IA por hora, entre todas las pantallas: un bucle o un fallo no puede disparar el gasto.
 MAX_POR_HORA = int(os.environ.get("EII_MAX_POR_HORA", "60"))
 
@@ -95,6 +97,24 @@ TIPOS = [
 ]
 
 ESTATICOS = Path(__file__).resolve().parent / "static"
+
+_almacen = None
+_almacen_cerrojo = threading.Lock()
+
+
+def almacen() -> "cuaderno.Almacen":
+    """El cuaderno guardado en el servidor. Se crea al usarlo por primera vez (las pruebas cambian la carpeta)."""
+    global _almacen
+    with _almacen_cerrojo:
+        if _almacen is None:
+            cifrador = cuaderno.Cifrador(os.environ.get("EII_CLAVE_DATOS", "").strip() or None,
+                                         sin_cifrar=os.environ.get("EII_SIN_CIFRAR") == "1")
+            _almacen = cuaderno.Almacen(Path(os.environ.get("EII_DATOS", "/var/lib/eii-chron-web")), cifrador)
+        return _almacen
+
+
+DATOS_IA = ("\n\nDatos del cuaderno de la persona que pregunta (los ha apuntado ella; tenlos en cuenta solo si vienen al "
+            "caso, cita la fecha del dato que uses y recuerda que interpretarlos es cosa de su equipo médico):\n")
 
 
 class ErrorVisible(Exception):
@@ -209,7 +229,7 @@ def pasarela(datos: dict) -> tuple[int, bytes]:
         return error(502, "No se pudo conectar con OpenRouter.")
 
 
-def preguntar_ia(mensajes: list[dict], area: str, breve: bool = False) -> str:
+def preguntar_ia(mensajes: list[dict], area: str, breve: bool = False, extra: str = "") -> str:
     clave = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not clave:
         raise ErrorVisible(AVISO_ADMIN, 503)
@@ -217,7 +237,7 @@ def preguntar_ia(mensajes: list[dict], area: str, breve: bool = False) -> str:
         raise ErrorVisible("Se han hecho muchas preguntas en la última hora. Espera un poco y vuelve a intentarlo.", 429)
     cuerpo = json.dumps({
         "model": MODELO,
-        "messages": [{"role": "system", "content": contexto(area) + (BREVE if breve else "")}] + mensajes,
+        "messages": [{"role": "system", "content": contexto(area) + (BREVE if breve else "") + extra}] + mensajes,
         "max_tokens": MAX_TOKENS,
         "stream": False,
         "provider": {"sort": "price"},
@@ -350,7 +370,15 @@ def api_preguntar(datos: dict) -> dict:
         raise ErrorVisible("Escribe una pregunta.", 400)
     if len(mensajes[-1]["content"]) > MAX_PREGUNTA:
         raise ErrorVisible("La pregunta es demasiado larga. Acórtala un poco.", 400)
-    return {"respuesta": preguntar_ia(recortar(mensajes), area)}
+    extra = ""
+    if datos.get("con_datos") is True:
+        try:
+            resumen = cuaderno.resumen_para_ia(almacen().leer(area)["cuaderno"])
+        except Exception:  # noqa: BLE001 - sin datos se responde igual
+            resumen = ""
+        if resumen:
+            extra = DATOS_IA + resumen
+    return {"respuesta": preguntar_ia(recortar(mensajes), area, extra=extra)}
 
 
 ALIAS = {"crohn": "eii-chron", "eii": "eii-chron", "eii-chron": "eii-chron", "epoc": "epoc", "hipoacusia": "hipoacusia",
@@ -408,6 +436,14 @@ def api_estudios(datos: dict) -> dict:
     return {"buscado_como": buscado_como, "total": total, "estudios": estudios}
 
 
+def api_guardar_cuaderno(datos: dict) -> dict:
+    area = datos.get("area")
+    try:
+        return {"version": almacen().guardar(area if isinstance(area, str) else "", datos.get("version"), datos.get("cuaderno"))}
+    except cuaderno.ErrorCuaderno as error:
+        raise ErrorVisible(error.texto, error.estado) from None
+
+
 class Manejador(BaseHTTPRequestHandler):
     server_version = "EII-Chron-web"
     sys_version = ""
@@ -417,7 +453,7 @@ class Manejador(BaseHTTPRequestHandler):
 
     def cabeceras_seguridad(self):
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+                         "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
                          "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -444,6 +480,9 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_GET(self):
         ruta = urllib.parse.urlsplit(self.path).path
+        if ruta in ("/api/cuaderno", "/api/documento"):
+            self.cuaderno_get(ruta)
+            return
         if ruta == "/salud":
             self.responder_json(200, {"ok": True})
             return
@@ -465,10 +504,54 @@ class Manejador(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(datos)
 
+    def parametros(self) -> dict:
+        return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+
+    def cuaderno_get(self, ruta: str):
+        p = self.parametros()
+        try:
+            if ruta == "/api/cuaderno":
+                self.responder_json(200, almacen().leer(p.get("area", "")))
+                return
+            tipo, datos = almacen().leer_documento(p.get("area", ""), p.get("id", ""))
+            self.send_response(200)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Content-Length", str(len(datos)))
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.cabeceras_seguridad()
+            self.end_headers()
+            self.wfile.write(datos)
+        except cuaderno.ErrorCuaderno as error:
+            self.responder_json(error.estado, {"error": error.texto})
+        except Exception:  # noqa: BLE001
+            self.responder_json(500, {"error": "No se pudo leer el cuaderno."})
+
+    def subir_documento(self):
+        p = self.parametros()
+        try:
+            largo = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            largo = -1
+        if not 0 < largo <= cuaderno.MAX_DOCUMENTO:
+            self.close_connection = True
+            self.responder_json(413, {"error": "El documento debe ocupar como mucho 35 MB."})
+            return
+        datos = self.rfile.read(largo)
+        try:
+            almacen().subir_documento(p.get("area", ""), p.get("id", ""), (self.headers.get("Content-Type") or "").split(";")[0].strip(), datos)
+            self.responder_json(200, {"ok": True})
+        except cuaderno.ErrorCuaderno as error:
+            self.responder_json(error.estado, {"error": error.texto})
+        except Exception:  # noqa: BLE001
+            self.responder_json(500, {"error": "No se pudo guardar el documento."})
+
     def do_POST(self):
         ruta = urllib.parse.urlsplit(self.path).path
+        if ruta == "/api/documento":
+            self.subir_documento()
+            return
         accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
-                  "/api/ia": pasarela}.get(ruta)
+                  "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return

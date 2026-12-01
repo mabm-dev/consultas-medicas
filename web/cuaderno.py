@@ -1,0 +1,271 @@
+"""El cuaderno de salud guardado en el servidor, cifrado, en el mismo formato que la app de Windows (Journal).
+
+Cada cuaderno (eii-chron, epoc, hipoacusia) tiene su fichero `cuaderno.bin` y sus documentos (fotos y PDF) en
+`documentos/<id>.bin`, todos cifrados con AES-GCM y la clave EII_CLAVE_DATOS (32 bytes en base64, en
+/etc/eii-chron-web.env). Sin esa clave los ficheros no se pueden leer: guárdala junto a la de OpenRouter.
+
+Cada guardado lleva el número de versión que se leyó; si otro equipo guardó antes, se rechaza (409) para no pisarlo.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import secrets
+import threading
+from pathlib import Path
+
+CUADERNOS = ("eii-chron", "epoc", "hipoacusia")
+MAX_CUADERNO = 5 * 1024 * 1024
+MAX_DOCUMENTO = 35 * 1024 * 1024
+TIPOS_DOCUMENTO = {"image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf"}
+GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+VACIO = {"Readings": [], "Reports": [], "Topics": [], "Timeline": [], "Consultation": ""}
+
+
+class ErrorCuaderno(Exception):
+    def __init__(self, texto: str, estado: int = 400):
+        super().__init__(texto)
+        self.texto = texto
+        self.estado = estado
+
+
+class Cifrador:
+    """AES-GCM con un nonce aleatorio por fichero. Sin clave y con EII_SIN_CIFRAR=1 (solo la demo local) no cifra."""
+
+    def __init__(self, clave_b64: str | None, sin_cifrar: bool = False):
+        self.aes = None
+        if clave_b64:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            clave = base64.b64decode(clave_b64)
+            if len(clave) != 32:
+                raise ValueError("EII_CLAVE_DATOS debe tener 32 bytes en base64.")
+            self.aes = AESGCM(clave)
+        elif not sin_cifrar:
+            raise ValueError("Falta EII_CLAVE_DATOS para cifrar el cuaderno.")
+
+    def cifrar(self, datos: bytes, contexto: bytes) -> bytes:
+        if self.aes is None:
+            return datos
+        nonce = secrets.token_bytes(12)
+        return b"EII1" + nonce + self.aes.encrypt(nonce, datos, contexto)
+
+    def descifrar(self, datos: bytes, contexto: bytes) -> bytes:
+        if self.aes is None:
+            return datos
+        if not datos.startswith(b"EII1"):
+            raise ErrorCuaderno("El cuaderno guardado no se puede leer.", 500)
+        return self.aes.decrypt(datos[4:16], datos[16:], contexto)
+
+
+def _texto(valor, nombre: str, maximo: int, vacio: bool = True) -> str:
+    if not isinstance(valor, str) or len(valor) > maximo or (not vacio and not valor.strip()):
+        raise ErrorCuaderno(f"El campo «{nombre}» no es válido.")
+    return valor
+
+
+def _opcional(valor, nombre: str, maximo: int):
+    return None if valor is None else _texto(valor, nombre, maximo)
+
+
+def _guid(valor, nombre: str = "Id") -> str:
+    if not isinstance(valor, str) or not GUID.match(valor):
+        raise ErrorCuaderno(f"El identificador «{nombre}» no es válido.")
+    return valor
+
+
+def _fecha(valor, nombre: str = "Date", opcional: bool = False):
+    if opcional and valor is None:
+        return None
+    if not isinstance(valor, str) or not FECHA.match(valor):
+        raise ErrorCuaderno(f"La fecha «{nombre}» no es válida.")
+    return valor
+
+
+def validar(cuaderno) -> dict:
+    """Comprueba la forma del cuaderno (la misma que el Journal de Windows) y devuelve solo los campos conocidos."""
+    if not isinstance(cuaderno, dict):
+        raise ErrorCuaderno("El cuaderno no tiene un formato válido.")
+    listas = {}
+    for nombre in ("Readings", "Reports", "Topics", "Timeline"):
+        valor = cuaderno.get(nombre, [])
+        if not isinstance(valor, list) or len(valor) > 20000:
+            raise ErrorCuaderno(f"La lista «{nombre}» no es válida.")
+        listas[nombre] = valor
+
+    informes, ids_informes = [], set()
+    for r in listas["Reports"]:
+        if not isinstance(r, dict):
+            raise ErrorCuaderno("Un informe no es válido.")
+        fotos = r.get("Photos")
+        if fotos is not None:
+            if not isinstance(fotos, list) or len(fotos) > 24:
+                raise ErrorCuaderno("Las fotos de un informe no son válidas.")
+            fotos = [{"Id": _guid(f.get("Id")), "Rotation": f.get("Rotation", 0)} for f in fotos if isinstance(f, dict)]
+            if any(f["Rotation"] not in (0, 1, 2, 3) for f in fotos):
+                raise ErrorCuaderno("Las fotos de un informe no son válidas.")
+        extension = _texto(r.get("Extension", ""), "Extension", 8)
+        if extension not in ("", ".pdf", ".png", ".jpg", ".jpeg"):
+            raise ErrorCuaderno("El tipo de documento de un informe no es válido.")
+        informe = {
+            "Id": _guid(r.get("Id")), "Date": _fecha(r.get("Date")), "Title": _texto(r.get("Title"), "Title", 300, False),
+            "Kind": _texto(r.get("Kind"), "Kind", 100), "Extension": extension, "Notes": _texto(r.get("Notes", ""), "Notes", 20000),
+            "TopicId": None if r.get("TopicId") is None else _guid(r.get("TopicId"), "TopicId"), "Photos": fotos,
+            "Status": _opcional(r.get("Status"), "Status", 60), "ExpectedDate": _fecha(r.get("ExpectedDate"), "ExpectedDate", True),
+            "Laboratory": _opcional(r.get("Laboratory"), "Laboratory", 200), "SourceUrl": _opcional(r.get("SourceUrl"), "SourceUrl", 2000),
+        }
+        if informe["Id"] in ids_informes:
+            raise ErrorCuaderno("Hay dos informes con el mismo identificador.")
+        ids_informes.add(informe["Id"])
+        informes.append(informe)
+
+    resultados = []
+    for x in listas["Readings"]:
+        if not isinstance(x, dict) or not isinstance(x.get("Value"), (int, float)) or isinstance(x.get("Value"), bool):
+            raise ErrorCuaderno("Un resultado no es válido.")
+        informe = x.get("ReportId")
+        if informe is not None and _guid(informe, "ReportId") not in ids_informes:
+            raise ErrorCuaderno("Un resultado apunta a un informe que no existe.")
+        pagina = x.get("Page")
+        if pagina is not None and (not isinstance(pagina, int) or isinstance(pagina, bool) or not 0 < pagina < 10000):
+            raise ErrorCuaderno("La página de un resultado no es válida.")
+        resultados.append({
+            "Id": _guid(x.get("Id")), "Date": _fecha(x.get("Date")), "Marker": _texto(x.get("Marker"), "Marker", 200, False),
+            "Value": x["Value"], "Unit": _texto(x.get("Unit", ""), "Unit", 50), "Range": _texto(x.get("Range", ""), "Range", 200),
+            "ReportId": informe, "Page": pagina, "Qualifier": _opcional(x.get("Qualifier"), "Qualifier", 4),
+            "ReportedValue": _opcional(x.get("ReportedValue"), "ReportedValue", 60), "Method": _opcional(x.get("Method"), "Method", 200),
+        })
+
+    linea = []
+    for e in listas["Timeline"]:
+        if not isinstance(e, dict):
+            raise ErrorCuaderno("Una anotación no es válida.")
+        linea.append({"Id": _guid(e.get("Id")), "Date": _fecha(e.get("Date")), "Kind": _texto(e.get("Kind"), "Kind", 60, False),
+                      "Title": _texto(e.get("Title"), "Title", 300, False), "Notes": _texto(e.get("Notes", ""), "Notes", 20000)})
+
+    # Las fichas de I+D las gestiona Windows: se conservan tal cual, comprobando solo lo básico.
+    fichas = []
+    for t in listas["Topics"]:
+        if not isinstance(t, dict):
+            raise ErrorCuaderno("Una ficha de I+D no es válida.")
+        _guid(t.get("Id"))
+        fichas.append(t)
+    consulta = _texto(cuaderno.get("Consultation", ""), "Consultation", 50000)
+    return {"Readings": resultados, "Reports": informes, "Topics": fichas, "Timeline": linea, "Consultation": consulta}
+
+
+def documentos_de(cuaderno: dict) -> set[str]:
+    """Los documentos que usa el cuaderno: el del informe (si tiene extensión) y cada foto."""
+    ids = set()
+    for informe in cuaderno["Reports"]:
+        if informe["Extension"]:
+            ids.add(informe["Id"])
+        for foto in informe.get("Photos") or []:
+            ids.add(foto["Id"])
+    return ids
+
+
+class Almacen:
+    def __init__(self, raiz: Path, cifrador: Cifrador):
+        self.raiz = raiz
+        self.cifrador = cifrador
+        self.cerrojo = threading.Lock()
+
+    def _carpeta(self, area: str) -> Path:
+        if area not in CUADERNOS:
+            raise ErrorCuaderno("Ese cuaderno no existe.", 404)
+        return self.raiz / area
+
+    def _escribir(self, ruta: Path, datos: bytes):
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        temporal = ruta.with_name(f".{secrets.token_hex(8)}.tmp")
+        with open(temporal, "wb") as salida:
+            salida.write(datos)
+            salida.flush()
+            os.fsync(salida.fileno())
+        os.replace(temporal, ruta)
+
+    def leer(self, area: str) -> dict:
+        ruta = self._carpeta(area) / "cuaderno.bin"
+        if not ruta.exists():
+            return {"version": 0, "cuaderno": json.loads(json.dumps(VACIO))}
+        sobre = json.loads(self.cifrador.descifrar(ruta.read_bytes(), area.encode()))
+        return {"version": sobre["version"], "cuaderno": sobre["cuaderno"]}
+
+    def guardar(self, area: str, version, cuaderno) -> int:
+        if not isinstance(version, int) or isinstance(version, bool):
+            raise ErrorCuaderno("Falta la versión del cuaderno.")
+        limpio = validar(cuaderno)
+        datos = json.dumps({"version": version + 1, "cuaderno": limpio}, ensure_ascii=False).encode("utf-8")
+        if len(datos) > MAX_CUADERNO:
+            raise ErrorCuaderno("El cuaderno es demasiado grande.", 413)
+        carpeta = self._carpeta(area)
+        with self.cerrojo:
+            actual = self.leer(area)
+            if actual["version"] != version:
+                raise ErrorCuaderno("El cuaderno ha cambiado desde otro equipo. Se ha vuelto a cargar: repite el cambio.", 409)
+            faltan = documentos_de(limpio) - {p.stem for p in (carpeta / "documentos").glob("*.bin")}
+            if faltan:
+                raise ErrorCuaderno("Falta subir algún documento del informe. Vuelve a intentarlo.", 409)
+            self._escribir(carpeta / "cuaderno.bin", self.cifrador.cifrar(datos, area.encode()))
+            # Los documentos que ya no usa ningún informe se borran.
+            sobran = {p.stem for p in (carpeta / "documentos").glob("*.bin")} - documentos_de(limpio) - self._pendientes(carpeta)
+            for documento in sobran:
+                (carpeta / "documentos" / f"{documento}.bin").unlink(missing_ok=True)
+        return version + 1
+
+    def _pendientes(self, carpeta: Path) -> set[str]:
+        """Documentos subidos hace menos de una hora: pueden ser de un informe que se está guardando ahora."""
+        import time
+        limite = time.time() - 3600
+        return {p.stem for p in (carpeta / "documentos").glob("*.bin") if p.stat().st_mtime > limite}
+
+    def subir_documento(self, area: str, ident: str, tipo: str, datos: bytes):
+        _guid(ident, "documento")
+        if tipo not in TIPOS_DOCUMENTO:
+            raise ErrorCuaderno("Solo se admiten fotos JPG o PNG y PDF.", 415)
+        if not 0 < len(datos) <= MAX_DOCUMENTO:
+            raise ErrorCuaderno("El documento debe ocupar como mucho 35 MB.", 413)
+        firma = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "application/pdf": b"%PDF"}[tipo]
+        if not datos.startswith(firma):
+            raise ErrorCuaderno("El archivo no es del tipo indicado.", 415)
+        sobre = json.dumps({"tipo": tipo}).encode() + b"\n" + datos
+        self._escribir(self._carpeta(area) / "documentos" / f"{ident}.bin",
+                       self.cifrador.cifrar(sobre, f"{area}/{ident}".encode()))
+
+    def leer_documento(self, area: str, ident: str) -> tuple[str, bytes]:
+        _guid(ident, "documento")
+        ruta = self._carpeta(area) / "documentos" / f"{ident}.bin"
+        if not ruta.exists():
+            raise ErrorCuaderno("Ese documento no existe.", 404)
+        cabecera, _, datos = self.cifrador.descifrar(ruta.read_bytes(), f"{area}/{ident}".encode()).partition(b"\n")
+        return json.loads(cabecera)["tipo"], datos
+
+
+def resumen_para_ia(cuaderno: dict, maximo: int = 8000) -> str:
+    """Los datos del cuaderno en texto, para que la IA los tenga en cuenta: lo más reciente primero y acotado."""
+    partes = []
+    resultados = sorted(cuaderno.get("Readings", []), key=lambda r: r["Date"], reverse=True)[:60]
+    if resultados:
+        partes.append("Resultados (más recientes primero):")
+        for r in resultados:
+            valor = r.get("ReportedValue") or f"{r.get('Qualifier') or ''}{r['Value']:g}"
+            extra = f" (rango {r['Range']})" if r.get("Range") else ""
+            partes.append(f"- {r['Date']} · {r['Marker']}: {valor} {r.get('Unit', '')}{extra}".rstrip())
+    linea = sorted(cuaderno.get("Timeline", []), key=lambda e: e["Date"], reverse=True)[:40]
+    if linea:
+        partes.append("Línea de tiempo (más recientes primero):")
+        for e in linea:
+            notas = f": {e['Notes'][:300]}" if e.get("Notes") else ""
+            partes.append(f"- {e['Date']} · {e['Kind']} · {e['Title']}{notas}")
+    informes = sorted(cuaderno.get("Reports", []), key=lambda r: r["Date"], reverse=True)[:30]
+    if informes:
+        partes.append("Informes guardados:")
+        for r in informes:
+            notas = f": {r['Notes'][:200]}" if r.get("Notes") else ""
+            partes.append(f"- {r['Date']} · {r['Kind']} · {r['Title']}{notas}")
+    texto = "\n".join(partes)
+    return texto if len(texto) <= maximo else texto[:maximo].rsplit("\n", 1)[0] + "\n[…]"

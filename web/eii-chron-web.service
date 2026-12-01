@@ -12,11 +12,15 @@ WorkingDirectory=/opt/eii-chron-web
 EnvironmentFile=/etc/eii-chron-web.env
 Environment=EII_ANFITRION=127.0.0.1
 Environment=EII_PUERTO=8095
+Environment=EII_DATOS=/var/lib/eii-chron-web
+# El cuaderno cifrado: la única carpeta donde el servicio puede escribir.
+StateDirectory=eii-chron-web
+StateDirectoryMode=0700
 ExecStart=/usr/bin/python3 -X utf8 /opt/eii-chron-web/servidor.py
 Restart=on-failure
 RestartSec=5
 
-# El servicio solo lee su carpeta y habla con internet; no escribe en disco.
+# El servicio lee su carpeta, escribe solo en /var/lib/eii-chron-web y habla con internet.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

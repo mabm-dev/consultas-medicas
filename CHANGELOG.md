@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.3.0 · 1 de diciembre de 2026
+
+- Pestaña **Cuaderno** en el iPhone: resultados con gráfica, informes con foto o PDF y línea de tiempo, por cuaderno.
+- Se guarda cifrado (AES-GCM) en el servidor, en el formato del cuaderno de Windows, con control de versiones para no pisar cambios de otro equipo.
+- **Tener en cuenta mis datos del cuaderno** al preguntar a la IA.
+
 ## Web 1.2.0 · 1 de diciembre de 2026
 
 - **Contexto %** en cada conversación, como en Windows, con aviso al 90 % y al llenarse.

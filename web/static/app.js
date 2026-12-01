@@ -359,7 +359,7 @@ async function enviar(texto) {
     ? [{ rol: "user", texto: t.pregunta }, { rol: "assistant", texto: t.respuesta }]
     : [{ rol: "user", texto: t.pregunta }]);
   try {
-    const datos = await llamar("/api/preguntar", { area, mensajes });
+    const datos = await llamar("/api/preguntar", { area, mensajes, con_datos: estado.conDatos === true });
     conversacion.turnos.at(-1).respuesta = datos.respuesta;
     conversacion.actualizada = Date.now();
     guardar();
@@ -452,14 +452,14 @@ function explicarEstudio(estudio) {
 // ---------- Navegación ----------
 
 function mostrarVista(nombre) {
-  const preguntar = nombre === "preguntar";
-  $("vista-preguntar").hidden = !preguntar;
-  $("vista-estudios").hidden = preguntar;
-  for (const [id, activa] of [["pestana-preguntar", preguntar], ["pestana-estudios", !preguntar]]) {
-    $(id).classList.toggle("activa", activa);
-    if (activa) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+  for (const vista of ["preguntar", "estudios", "cuaderno"]) {
+    const activa = vista === nombre;
+    $("vista-" + vista).hidden = !activa;
+    $("pestana-" + vista).classList.toggle("activa", activa);
+    if (activa) $("pestana-" + vista).setAttribute("aria-current", "page"); else $("pestana-" + vista).removeAttribute("aria-current");
   }
-  window.scrollTo({ top: preguntar ? document.body.scrollHeight : 0 });
+  if (nombre === "cuaderno" && window.abrirCuaderno) window.abrirCuaderno();
+  window.scrollTo({ top: nombre === "preguntar" ? document.body.scrollHeight : 0 });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -470,7 +470,11 @@ document.addEventListener("DOMContentLoaded", () => {
     $("anteriores").hidden = true;
     mostrarEstado("");
     pintar();
+    if (!$("vista-cuaderno").hidden && window.abrirCuaderno) window.abrirCuaderno();
   });
+  $("con-datos").checked = estado.conDatos === true;
+  $("con-datos").addEventListener("change", () => { estado.conDatos = $("con-datos").checked; guardar(); });
+  $("pestana-cuaderno").addEventListener("click", () => mostrarVista("cuaderno"));
   $("formulario").addEventListener("submit", (e) => { e.preventDefault(); enviar($("pregunta").value); });
   $("nueva").addEventListener("click", () => { $("anteriores").hidden = true; nueva(); $("pregunta").focus(); });
   $("ver-anteriores").addEventListener("click", () => { $("anteriores").hidden = !$("anteriores").hidden; });

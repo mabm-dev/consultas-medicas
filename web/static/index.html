@@ -14,6 +14,7 @@
   <link rel="icon" href="/icono-192.png">
   <link rel="stylesheet" href="/estilo.css">
   <script src="/app.js" defer></script>
+  <script src="/cuaderno.js" defer></script>
 </head>
 <body>
   <header class="cabecera">
@@ -45,6 +46,7 @@
       <div id="anteriores" class="anteriores" hidden></div>
       <div id="conversacion" class="conversacion" aria-live="polite"></div>
       <p id="estado" class="estado" role="status"></p>
+      <label class="con-datos"><input id="con-datos" type="checkbox"> Tener en cuenta mis datos del cuaderno</label>
       <form id="formulario" class="redactor">
         <textarea id="pregunta" rows="2" maxlength="18000" placeholder="Escribe o dicta tu pregunta" aria-label="Tu pregunta"></textarea>
         <button id="enviar" class="boton principal" type="submit">Preguntar</button>
@@ -76,11 +78,22 @@
       <p id="estado-estudios" class="estado" role="status"></p>
       <div id="resultados"></div>
     </section>
+
+    <section id="vista-cuaderno" class="vista" aria-label="Mi cuaderno" hidden>
+      <div class="subpestanas" role="tablist" aria-label="Partes del cuaderno">
+        <button id="sub-resultados" class="subpestana activa" type="button" role="tab">Resultados</button>
+        <button id="sub-informes" class="subpestana" type="button" role="tab">Informes</button>
+        <button id="sub-linea" class="subpestana" type="button" role="tab">Línea de tiempo</button>
+      </div>
+      <p id="estado-cuaderno" class="estado" role="status"></p>
+      <div id="contenido-cuaderno"></div>
+    </section>
   </main>
 
   <nav class="pestanas" aria-label="Secciones">
     <button id="pestana-preguntar" class="pestana activa" type="button" aria-current="page">Preguntar</button>
     <button id="pestana-estudios" class="pestana" type="button">Estudios</button>
+    <button id="pestana-cuaderno" class="pestana" type="button">Cuaderno</button>
   </nav>
 </body>
 </html>

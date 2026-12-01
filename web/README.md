@@ -1,9 +1,11 @@
 # EII-Chron web: la consulta a la IA en el iPhone
 
-Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Tiene dos pestañas:
+Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Tiene tres pestañas:
 
 - **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Cada respuesta tiene **Escuchar** (la lee en voz alta) y **Enviar** (menú de compartir del iPhone, por ejemplo WhatsApp). **A− / A+** cambian el tamaño de la letra. Para dictar se usa el micrófono del teclado del iPhone.
 - **Estudios:** búsqueda en Europe PMC (incluye PubMed) escribiendo en español. La IA traduce la búsqueda a términos médicos en inglés; **Explícamelo** abre una conversación nueva con el resumen original del estudio.
+
+- **Cuaderno:** resultados con gráfica (calprotectina, ferritina…), informes con foto o PDF y línea de tiempo (síntomas, citas, tratamiento, notas), por cuaderno. Se guarda cifrado en el servidor, en el mismo formato que el cuaderno de Windows. En **Preguntar**, la casilla **Tener en cuenta mis datos del cuaderno** envía a la IA un resumen de lo apuntado (lo más reciente).
 
 En el teléfono no hay que configurar nada: ni clave ni ajustes.
 
@@ -24,6 +26,14 @@ tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (co
 - Usa los mismos ajustes que la app de Windows: modelo `deepseek/deepseek-v4.1-flash-1017`, el proveedor más barato (`provider.sort = price`), razonamiento corto, 4.000 tokens de salida y el mismo contexto por cuaderno.
 - Admite como mucho 60 llamadas a la IA por hora (`EII_MAX_POR_HORA`), para que un fallo no dispare el gasto. Si la clave deja de valer o se acaba el saldo, la app dice «Consulta con el administrador».
 - Conviene que la clave sea **solo para esta app** y tenga un límite de gasto en OpenRouter.
+
+## El cuaderno en el servidor
+
+Se guarda en `/var/lib/eii-chron-web/<cuaderno>/` (`cuaderno.bin` y `documentos/*.bin`), cifrado con AES-GCM y la clave
+`EII_CLAVE_DATOS` de `/etc/eii-chron-web.env`, que `instalar.sh` crea la primera vez. **Sin esa clave el cuaderno no se
+puede leer:** guarda una copia de ese fichero en un sitio seguro y haz copias del contenedor (por ejemplo, una copia
+programada de Proxmox), que incluyen los datos y la clave. Cada guardado lleva la versión leída: si otro equipo guardó
+antes, se rechaza y la app recarga el cuaderno en vez de pisarlo. Las fotos se reducen en el teléfono a JPEG de 2.400 px.
 
 ## Pasarela para la app de Windows
 
@@ -82,6 +92,6 @@ Desde ahí se abre con su icono, como cualquier app.
 
 ```sh
 python demo_local.py              # http://127.0.0.1:8096, con la IA y Europe PMC simulados
-python -m unittest -v test_servidor test_aviso
+python -m unittest -v test_servidor test_aviso test_cuaderno
 python iconos.py                  # vuelve a dibujar los iconos
 ```

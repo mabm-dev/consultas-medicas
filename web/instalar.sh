@@ -9,6 +9,8 @@ ORIGEN=$(cd "$(dirname "$0")" && pwd)
 [ -f "$ORIGEN/servidor.py" ] || { echo "No encuentro servidor.py junto a este script."; exit 1; }
 
 command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q python3; }
+# Cifrado del cuaderno (AES-GCM): librería oficial de Debian.
+python3 -c 'import cryptography' 2>/dev/null || { apt-get update -q && apt-get install -y -q python3-cryptography; }
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "Hace falta Python 3.10 o posterior."; exit 1; }
 
 id eii-web >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin eii-web
@@ -17,6 +19,7 @@ id eii-web >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbi
 install -d -m 755 /opt/eii-chron-web /opt/eii-chron-web/static
 install -m 644 "$ORIGEN/servidor.py" /opt/eii-chron-web/servidor.py
 install -m 644 "$ORIGEN/aviso.py" /opt/eii-chron-web/aviso.py
+install -m 644 "$ORIGEN/cuaderno.py" /opt/eii-chron-web/cuaderno.py
 rm -f /opt/eii-chron-web/static/*
 install -m 644 "$ORIGEN"/static/* /opt/eii-chron-web/static/
 
@@ -31,6 +34,11 @@ if [ ! -s /etc/eii-chron-web.env ]; then
     umask 077
     printf 'OPENROUTER_API_KEY=%s\nEII_MAX_POR_HORA=60\n' "$CLAVE" > /etc/eii-chron-web.env
     unset CLAVE
+fi
+# Clave del cuaderno: se crea una vez. Sin ella el cuaderno guardado no se puede leer: no la borres.
+if ! grep -q '^EII_CLAVE_DATOS=' /etc/eii-chron-web.env; then
+    printf 'EII_CLAVE_DATOS=%s\n' "$(python3 -c 'import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')" >> /etc/eii-chron-web.env
+    echo "Creada la clave de cifrado del cuaderno en /etc/eii-chron-web.env."
 fi
 chown root:root /etc/eii-chron-web.env
 chmod 600 /etc/eii-chron-web.env

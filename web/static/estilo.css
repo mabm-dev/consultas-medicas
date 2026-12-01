@@ -109,3 +109,30 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 }
 .pestana { font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.2; min-height: 54px; border: 0; background: none; color: var(--apagado); border-radius: 12px; }
 .pestana.activa { color: var(--acento); background: var(--tinte); }
+
+/* Mi cuaderno */
+.con-datos { display: flex; gap: 8px; align-items: center; font-size: .85rem; color: var(--apagado); margin: 0 2px 6px; }
+.con-datos input { width: 22px; height: 22px; accent-color: var(--acento); }
+.subpestanas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.subpestana { font-family: inherit; font-size: .85rem; font-weight: 600; min-height: 46px; border: 1px solid var(--linea);
+  background: var(--superficie); color: var(--apagado); border-radius: 12px; }
+.subpestana.activa { color: #fff; background: var(--acento); border-color: var(--acento); }
+.titulo-tarjeta { font-size: 1.05rem; margin: 0; }
+.campo { display: block; }
+#contenido-cuaderno .tarjeta { margin-bottom: 12px; }
+#contenido-cuaderno textarea { resize: vertical; }
+.serie .ultimo { margin: 0; }
+.grafica { width: 100%; height: auto; background: var(--carril); border-radius: 12px; }
+.grafica polyline { fill: none; stroke: var(--acento); stroke-width: 2.5; }
+.grafica circle { fill: var(--acento); }
+.grafica text { font-size: 12px; fill: var(--tinta); }
+.valores { list-style: none; margin: 0; padding: 0; }
+.valores li { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--linea); padding: 4px 0; font-size: .9rem; }
+.borrar { font: inherit; font-size: 1.2rem; min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--apagado); }
+.informe .tipo, .anotacion .tipo { font-size: .8rem; font-weight: 600; color: var(--acento); }
+.informe p, .anotacion p { margin: 0; white-space: pre-wrap; }
+.miniatura { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; border: 1px solid var(--linea); }
+.giro-1 { transform: rotate(90deg); } .giro-2 { transform: rotate(180deg); } .giro-3 { transform: rotate(270deg); }
+.acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.acciones a.boton { text-decoration: none; display: inline-flex; align-items: center; }
+.pestanas { grid-template-columns: repeat(3, 1fr); }
