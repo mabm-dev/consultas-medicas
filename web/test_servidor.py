@@ -194,6 +194,30 @@ class PruebasServidor(unittest.TestCase):
         self.assertIsNone(servidor.limpiar_terminos(" ".join(["palabra"] * 30)))
         self.assertIsNone(servidor.limpiar_terminos(""))
 
+    def test_atajo_de_voz_devuelve_texto_llano_y_breve(self):
+        Simulado.respuesta_ia = (200, {"choices": [{"message": {"content":
+            "## Calprotectina\nEs una **proteína** de `inflamación`.\n\n---\n- Normal: menos de 50\n> Consulta a tu médico"}}]})
+        estado, cabeceras, cuerpo = self.pedir("/api/rapida", {"pregunta": " ¿Qué es la calprotectina? ", "area": "EPOC"})
+        self.assertEqual(estado, 200)
+        self.assertEqual(cabeceras["Content-Type"], "text/plain; charset=utf-8")
+        self.assertEqual(cuerpo.decode(), "Calprotectina\nEs una proteína de inflamación.\n\n• Normal: menos de 50\nConsulta a tu médico")
+        enviado = Simulado.recibidas[-1][1]["messages"]
+        self.assertIn("120 palabras", enviado[0]["content"])
+        self.assertIn("EPOC", enviado[0]["content"])
+        self.assertEqual(enviado[1:], [{"role": "user", "content": "¿Qué es la calprotectina?"}])
+        self.pedir("/api/rapida", {"pregunta": "Hola"})
+        self.assertIn("enfermedad de Crohn", Simulado.recibidas[-1][1]["messages"][0]["content"])
+        self.preguntar([{"rol": "user", "texto": "Hola"}])
+        self.assertNotIn("120 palabras", Simulado.recibidas[-1][1]["messages"][0]["content"])
+
+    def test_atajo_de_voz_errores_en_texto(self):
+        Simulado.respuesta_ia = (402, {"error": {"code": 402}})
+        estado, cabeceras, cuerpo = self.pedir("/api/rapida", {"pregunta": "Hola"})
+        self.assertEqual((estado, cuerpo.decode()), (502, servidor.AVISO_ADMIN))
+        self.assertTrue(cabeceras["Content-Type"].startswith("text/plain"))
+        self.assertEqual(self.pedir("/api/rapida", {"pregunta": ""})[2].decode(), "No he entendido la pregunta. Vuelve a intentarlo.")
+        self.assertEqual(self.pedir("/api/rapida", crudo=b"x", tipo="text/plain")[2].decode(), "La petición no es válida.")
+
     def test_paginas_y_cabeceras(self):
         estado, cabeceras, cuerpo = self.pedir("/")
         self.assertEqual(estado, 200)

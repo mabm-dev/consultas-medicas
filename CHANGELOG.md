@@ -12,6 +12,7 @@
 - Consulta a la IA para el iPhone como app web de pantalla de inicio: chat por cuaderno (EII-Chron, EPOC, Hipoacusia) con respuestas con formato y conversaciones guardadas en el teléfono.
 - Búsqueda de estudios en Europe PMC escribiendo en español, con **Explícamelo** para cada estudio.
 - La clave de OpenRouter vive solo en el servidor; se publica dentro de Tailscale con HTTPS. Límite de 60 llamadas a la IA por hora.
+- Atajo de voz para la app Atajos (`/api/rapida`): pregunta dictada, respuesta corta en texto llano. Guía en `web/ATAJO.md`.
 
 ## Windows 1.10.0 · 1 de diciembre de 2026
 

@@ -7,6 +7,8 @@ Una app web que se instala en la pantalla de inicio del iPhone y se abre como cu
 
 En el teléfono no hay que configurar nada: ni clave ni ajustes.
 
+También hay un **atajo de voz** con su propio icono, para preguntar hablando sin abrir la app: mira [ATAJO.md](ATAJO.md).
+
 ## Cómo funciona
 
 ```

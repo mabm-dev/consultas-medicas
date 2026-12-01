@@ -48,6 +48,10 @@ Distingue evidencia científica de consejos personales. No diagnostiques ni reco
 cambiar medicación. No inventes citas, datos, resultados ni referencias.
 Formato: títulos cortos con ##, listas con guiones y **negrita** solo para lo importante. No uses tablas."""
 
+# El atajo de voz enseña la respuesta en una ventana pequeña (y puede leerla en voz alta): mejor corta.
+BREVE = ("\nEsta pregunta llega por voz desde un atajo del iPhone: responde en 120 palabras como mucho, en frases cortas, "
+         "sin títulos ni tablas. Si el tema necesita más, dilo y sugiere abrir la app para verlo con calma.")
+
 OTRA_ENFERMEDAD = (" Si la pregunta es sobre otra enfermedad, respóndela igualmente y sugiere usar el cuaderno que "
                    "corresponda.")
 
@@ -156,7 +160,7 @@ def texto_error(estado: int) -> str:
     return "La IA no pudo completar la consulta."
 
 
-def preguntar_ia(mensajes: list[dict], area: str) -> str:
+def preguntar_ia(mensajes: list[dict], area: str, breve: bool = False) -> str:
     clave = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not clave:
         raise ErrorVisible(AVISO_ADMIN, 503)
@@ -164,7 +168,7 @@ def preguntar_ia(mensajes: list[dict], area: str) -> str:
         raise ErrorVisible("Se han hecho muchas preguntas en la última hora. Espera un poco y vuelve a intentarlo.", 429)
     cuerpo = json.dumps({
         "model": MODELO,
-        "messages": [{"role": "system", "content": contexto(area)}] + mensajes,
+        "messages": [{"role": "system", "content": contexto(area) + (BREVE if breve else "")}] + mensajes,
         "max_tokens": MAX_TOKENS,
         "stream": False,
         "provider": {"sort": "price"},
@@ -300,6 +304,37 @@ def api_preguntar(datos: dict) -> dict:
     return {"respuesta": preguntar_ia(recortar(mensajes), area)}
 
 
+ALIAS = {"crohn": "eii-chron", "eii": "eii-chron", "eii-chron": "eii-chron", "epoc": "epoc", "hipoacusia": "hipoacusia",
+         "audicion": "hipoacusia", "audición": "hipoacusia", "oido": "hipoacusia", "oído": "hipoacusia"}
+
+
+def texto_llano(respuesta: str) -> str:
+    """La respuesta sin marcas de formato, para el atajo: viñetas con «•» y sin asteriscos, almohadillas ni comillas de código."""
+    lineas = []
+    for linea in respuesta.replace("\r", "").split("\n"):
+        linea = linea.strip()
+        if re.fullmatch(r"([-*_]\s*){3,}|\|[\s:|-]+\|?", linea):
+            continue
+        linea = re.sub(r"^#{1,6}\s+", "", linea)
+        linea = re.sub(r"^[-*]\s+", "• ", linea)
+        linea = re.sub(r"^>\s*", "", linea)
+        linea = re.sub(r"\*\*(.+?)\*\*", r"\1", linea).replace("`", "")
+        if linea or (lineas and lineas[-1]):
+            lineas.append(linea)
+    return "\n".join(lineas).strip()
+
+
+def api_rapida(datos: dict) -> str:
+    """Para el atajo de voz: una pregunta suelta, sin historial; devuelve texto llano."""
+    pregunta = datos.get("pregunta")
+    if not isinstance(pregunta, str) or not pregunta.strip():
+        raise ErrorVisible("No he entendido la pregunta. Vuelve a intentarlo.", 400)
+    if len(pregunta) > 2000:
+        raise ErrorVisible("La pregunta es demasiado larga para el atajo. Usa la app.", 400)
+    area = ALIAS.get(str(datos.get("area") or "").strip().lower(), "eii-chron")
+    return texto_llano(preguntar_ia([{"role": "user", "content": pregunta.strip()}], area, breve=True))
+
+
 def api_estudios(datos: dict) -> dict:
     texto = datos.get("texto")
     if not isinstance(texto, str) or not texto.strip():
@@ -347,6 +382,16 @@ class Manejador(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(cuerpo)
 
+    def responder_texto(self, estado: int, texto: str):
+        cuerpo = texto.encode("utf-8")
+        self.send_response(estado)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.cabeceras_seguridad()
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
     def do_GET(self):
         ruta = urllib.parse.urlsplit(self.path).path
         if ruta == "/salud":
@@ -372,30 +417,33 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_POST(self):
         ruta = urllib.parse.urlsplit(self.path).path
-        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios}.get(ruta)
+        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return
+        # El atajo recibe siempre texto, también los errores: el iPhone lo enseña tal cual.
+        responder = (lambda estado, valor: self.responder_texto(estado, valor if isinstance(valor, str) else valor["error"])) \
+            if accion is api_rapida else self.responder_json
         try:
             largo = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             largo = -1
         if largo <= 0 or largo > MAX_CUERPO or "application/json" not in (self.headers.get("Content-Type") or ""):
-            self.responder_json(400, {"error": "La petición no es válida."})
+            responder(400, {"error": "La petición no es válida."})
             return
         try:
             datos = json.loads(self.rfile.read(largo))
             if not isinstance(datos, dict):
                 raise ValueError
         except ValueError:
-            self.responder_json(400, {"error": "La petición no es válida."})
+            responder(400, {"error": "La petición no es válida."})
             return
         try:
-            self.responder_json(200, accion(datos))
+            responder(200, accion(datos))
         except ErrorVisible as error:
-            self.responder_json(error.estado, {"error": error.texto})
+            responder(error.estado, {"error": error.texto})
         except Exception:  # noqa: BLE001 - nunca se enseña un error interno
-            self.responder_json(500, {"error": "Algo ha fallado en el servidor. Prueba de nuevo."})
+            responder(500, {"error": "Algo ha fallado en el servidor. Prueba de nuevo."})
 
 
 def main():
