@@ -7,6 +7,16 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.11.0 · 1 de diciembre de 2026
+
+- Si el equipo no tiene clave propia de OpenRouter, la consulta a la IA va por el servidor propio `eii-salud` (Tailscale): la clave y el límite de gasto están en un solo sitio. Si no conecta, la app pide comprobar Tailscale.
+
+## Web 1.1.0 · 1 de diciembre de 2026
+
+- **Escuchar** y **Enviar** en cada respuesta, y botones **A− / A+** para el tamaño de la letra.
+- Pasarela `/api/ia` para la app de Windows, con el modelo y los ajustes baratos fijados en el servidor.
+- Aviso diario por Matrix si el servicio no responde, Tailscale no lo publica o la clave de OpenRouter falla o se queda sin margen.
+
 ## Repositorio · 1 de diciembre de 2026
 
 - Se retira el proyecto nativo de iPhone (`app/ios`). En el iPhone se usa la app web de `web/` con su atajo de voz. La última versión nativa (iPhone 1.1.0) sigue en el historial de git.

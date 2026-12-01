@@ -165,6 +165,50 @@ def texto_error(estado: int) -> str:
     return "La IA no pudo completar la consulta."
 
 
+MAX_PASARELA = 120 * 1024  # bytes de mensajes que acepta la pasarela de Windows
+
+
+def pasarela(datos: dict) -> tuple[int, bytes]:
+    """La app de Windows pregunta por aquí en vez de ir a OpenRouter con su propia clave.
+
+    Acepta el mismo cuerpo que mandaría a OpenRouter, pero solo se usan los mensajes: el modelo, el proveedor barato,
+    el razonamiento, el máximo de tokens y la clave los pone el servidor. Devuelve la respuesta de OpenRouter tal cual
+    (estado y JSON), para que Windows la lea igual que antes; los errores propios imitan el formato de OpenRouter.
+    """
+    def error(estado: int, texto: str) -> tuple[int, bytes]:
+        return estado, json.dumps({"error": {"code": estado, "message": texto}}, ensure_ascii=False).encode("utf-8")
+
+    mensajes = datos.get("messages")
+    if not isinstance(mensajes, list) or not mensajes:
+        return error(400, "Faltan los mensajes.")
+    limpios = []
+    for i, mensaje in enumerate(mensajes):
+        rol = mensaje.get("role") if isinstance(mensaje, dict) else None
+        contenido = mensaje.get("content") if isinstance(mensaje, dict) else None
+        if rol not in ("system", "user", "assistant") or not isinstance(contenido, str) or (rol == "system" and i > 0):
+            return error(400, "Los mensajes no tienen un formato válido.")
+        limpios.append({"role": rol, "content": contenido})
+    if limpios[-1]["role"] != "user" or len(json.dumps(limpios).encode("utf-8")) > MAX_PASARELA:
+        return error(400, "Los mensajes no tienen un formato válido.")
+    clave = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not clave:
+        return error(401, "Falta la clave en el servidor.")
+    if not limite.permitir():
+        return error(429, "Demasiadas consultas en la última hora.")
+    cuerpo = json.dumps({"model": MODELO, "messages": limpios, "max_tokens": MAX_TOKENS, "stream": False,
+                         "provider": {"sort": "price"}, "reasoning": {"effort": "low"}}).encode("utf-8")
+    peticion = urllib.request.Request(OPENROUTER_URL, data=cuerpo, method="POST", headers={
+        "Authorization": "Bearer " + clave, "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(peticion, timeout=240) as respuesta:
+            return respuesta.status, respuesta.read(4 * 1024 * 1024)
+    except urllib.error.HTTPError as fallo:
+        return fallo.code, fallo.read(64 * 1024)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return error(502, "No se pudo conectar con OpenRouter.")
+
+
 def preguntar_ia(mensajes: list[dict], area: str, breve: bool = False) -> str:
     clave = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not clave:
@@ -423,7 +467,8 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_POST(self):
         ruta = urllib.parse.urlsplit(self.path).path
-        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida}.get(ruta)
+        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
+                  "/api/ia": pasarela}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return
@@ -435,6 +480,11 @@ class Manejador(BaseHTTPRequestHandler):
         except ValueError:
             largo = -1
         if largo <= 0 or largo > MAX_CUERPO or "application/json" not in (self.headers.get("Content-Type") or ""):
+            # Se lee y se descarta lo enviado (hasta un tope) para que el cliente reciba la respuesta y no un corte.
+            if 0 < largo <= 4 * MAX_CUERPO:
+                self.rfile.read(largo)
+            else:
+                self.close_connection = True
             responder(400, {"error": "La petición no es válida."})
             return
         try:
@@ -443,6 +493,19 @@ class Manejador(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             responder(400, {"error": "La petición no es válida."})
+            return
+        if accion is pasarela:
+            try:
+                estado, cuerpo = pasarela(datos)
+            except Exception:  # noqa: BLE001
+                estado, cuerpo = 500, b'{"error":{"code":500,"message":"Fallo interno."}}'
+            self.send_response(estado)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.send_header("Cache-Control", "no-store")
+            self.cabeceras_seguridad()
+            self.end_headers()
+            self.wfile.write(cuerpo)
             return
         try:
             responder(200, accion(datos))

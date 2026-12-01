@@ -16,8 +16,10 @@
 
 html, body { margin: 0; background: var(--fondo); color: var(--tinta); }
 
+html { font-size: calc(19px * var(--escala, 1)); }
+
 body {
-  font: 19px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+  font: 1rem/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
   min-height: 100dvh;
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
@@ -29,8 +31,11 @@ body {
   background: var(--superficie); border-bottom: 1px solid var(--linea);
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
 }
-.cabecera-fila { display: flex; align-items: center; gap: 12px; justify-content: space-between; max-width: 760px; margin: 0 auto; }
-h1 { font: 600 22px/1.2 Georgia, serif; margin: 0; }
+.cabecera-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; max-width: 760px; margin: 0 auto; }
+h1 { font: 600 22px/1.2 Georgia, serif; margin: 0; flex: 1; }
+.letra { display: flex; gap: 6px; }
+.letra-boton { min-width: 48px; padding: 6px 10px; font-size: 17px; }
+.acciones-respuesta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
 main { max-width: 760px; margin: 0 auto; padding: 14px 14px 0; }
 
@@ -65,10 +70,10 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 .mensaje.ia { background: var(--superficie); }
 .mensaje .quien { display: block; font-size: 14px; font-weight: 600; color: var(--acento); margin-bottom: 4px; }
 .mensaje.tuyo .largo { max-height: 9.5em; overflow: hidden; }
-.mensaje h2, .mensaje h3 { font-size: 19px; margin: 10px 0 4px; }
+.mensaje h2, .mensaje h3 { font-size: 1.05rem; margin: 10px 0 4px; }
 .mensaje p { margin: 0 0 8px; }
 .mensaje ul, .mensaje ol { margin: 0 0 8px; padding-left: 24px; }
-.mensaje code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 16px; }
+.mensaje code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88rem; }
 .mensaje blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 3px solid var(--linea); font-style: italic; }
 .vacio { color: var(--apagado); }
 
@@ -89,9 +94,9 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 
 .estudio { background: var(--carril); border: 1px solid var(--linea); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
 .estudio .tipo { font-size: 15px; font-weight: 600; color: var(--acento); }
-.estudio h2 { font-size: 19px; margin: 4px 0; }
+.estudio h2 { font-size: 1.05rem; margin: 4px 0; }
 .estudio .cita { font-size: 15px; color: var(--apagado); margin: 0 0 6px; }
-.estudio .extracto { font-size: 17px; margin: 0 0 10px; }
+.estudio .extracto { font-size: .95rem; margin: 0 0 10px; }
 .estudio .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
 .estudio a.boton { text-decoration: none; display: inline-flex; align-items: center; }
 

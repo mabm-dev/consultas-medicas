@@ -1,0 +1,20 @@
+[Unit]
+Description=EII-Chron web: comprobación diaria y aviso por Matrix
+After=network-online.target eii-chron-web.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=eii-web
+Group=eii-web
+# La clave de OpenRouter (para consultar su saldo, sin gastar) y la configuración de Matrix. Solo las lee root.
+EnvironmentFile=/etc/eii-chron-web.env
+EnvironmentFile=-/etc/eii-chron-aviso.env
+ExecStart=/usr/bin/python3 -X utf8 /opt/eii-chron-web/aviso.py
+# Un problema encontrado (código 1) no es un fallo del servicio de aviso.
+SuccessExitStatus=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

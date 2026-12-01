@@ -16,6 +16,7 @@ id eii-web >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbi
 # Código: se copia entero (solo el servidor y la carpeta static; las pruebas y la demo no hacen falta).
 install -d -m 755 /opt/eii-chron-web /opt/eii-chron-web/static
 install -m 644 "$ORIGEN/servidor.py" /opt/eii-chron-web/servidor.py
+install -m 644 "$ORIGEN/aviso.py" /opt/eii-chron-web/aviso.py
 rm -f /opt/eii-chron-web/static/*
 install -m 644 "$ORIGEN"/static/* /opt/eii-chron-web/static/
 
@@ -35,8 +36,12 @@ chown root:root /etc/eii-chron-web.env
 chmod 600 /etc/eii-chron-web.env
 
 install -m 644 "$ORIGEN/eii-chron-web.service" /etc/systemd/system/eii-chron-web.service
+install -m 644 "$ORIGEN/eii-chron-aviso.service" /etc/systemd/system/eii-chron-aviso.service
+install -m 644 "$ORIGEN/eii-chron-aviso.timer" /etc/systemd/system/eii-chron-aviso.timer
+[ -f /etc/eii-chron-aviso.env ] && chown root:root /etc/eii-chron-aviso.env && chmod 600 /etc/eii-chron-aviso.env
 systemctl daemon-reload
 systemctl enable --quiet eii-chron-web
+systemctl enable --quiet --now eii-chron-aviso.timer
 systemctl restart eii-chron-web
 sleep 2
 if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8095/salud", timeout=5)'; then

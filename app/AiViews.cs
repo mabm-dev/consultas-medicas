@@ -597,7 +597,7 @@ internal sealed partial class MainWindow
         }
         catch (AiContextException) { CloseThread(current, pending, "El modelo alcanzó su límite de contexto. Puedes continuar en una conversación nueva."); }
         catch (OperationCanceledException) { current.Messages[thread.Id] = request.IsCancellationRequested ? "Consulta cancelada." : "OpenRouter tardó demasiado en responder."; }
-        catch (HttpRequestException) { current.Messages[thread.Id] = "No se pudo conectar con OpenRouter. Revisa tu conexión."; }
+        catch (HttpRequestException) { current.Messages[thread.Id] = aiSettings.UsesServer ? "No se pudo conectar con el servidor de IA. Comprueba que Tailscale está activado." : "No se pudo conectar con OpenRouter. Revisa tu conexión."; }
         catch (InvalidOperationException ex) { current.Messages[thread.Id] = ex.Message; }
         catch (Exception) { current.Messages[thread.Id] = "No se pudo completar la consulta."; }
         finally

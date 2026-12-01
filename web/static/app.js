@@ -123,6 +123,7 @@ function mensaje(clase, quien, contenido) {
 }
 
 function pintar() {
+  if (leyendo && "speechSynthesis" in window) { speechSynthesis.cancel(); leyendo = null; }
   const conversacion = actual();
   const zona = $("conversacion");
   zona.replaceChildren();
@@ -138,7 +139,10 @@ function pintar() {
     pregunta.textContent = turno.pregunta.length > 700 ? turno.pregunta.slice(0, 700).trimEnd() + "…" : turno.pregunta;
     zona.append(mensaje("tuyo", "Tú", pregunta));
     if (turno.respuesta) {
-      zona.append(mensaje("ia", "Respuesta de la IA", formato(turno.respuesta)));
+      const respuesta = formato(turno.respuesta);
+      const contenido = document.createElement("div");
+      contenido.append(respuesta, accionesRespuesta(turno));
+      zona.append(mensaje("ia", "Respuesta de la IA", contenido));
     } else if (!(enCurso && enCurso.id === conversacion.id && indice === conversacion.turnos.length - 1)) {
       const reintentar = document.createElement("button");
       reintentar.className = "boton secundario pequeno";
@@ -155,6 +159,93 @@ function pintar() {
   $("nueva").disabled = esperando;
   $("pregunta").disabled = esperando && enCurso.id === conversacion.id;
   pintarAnteriores();
+}
+
+// ---------- Escuchar, enviar y tamaño de letra ----------
+
+/** El texto de la respuesta sin marcas de formato, para leerlo en voz alta o enviarlo. */
+function textoLlano(texto) {
+  return texto.replace(/\r/g, "").split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^([-*_]\s*){3,}$/.test(l) && !/^\|[\s:|-]+\|?$/.test(l) && !l.startsWith("[Respuesta cortada"))
+    .map((l) => l.replace(/^#{1,6}\s+/, "").replace(/^[-*]\s+/, "• ").replace(/^>\s*/, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/`/g, ""))
+    .join("\n");
+}
+
+let leyendo = null; // el botón de la respuesta que se está leyendo
+
+function vozEspanola() {
+  const voces = speechSynthesis.getVoices();
+  return voces.find((v) => v.lang === "es-ES") || voces.find((v) => v.lang?.startsWith("es")) || null;
+}
+
+function escuchar(boton, turno) {
+  if (!("speechSynthesis" in window)) return mostrarEstado("Este teléfono no puede leer en voz alta.", true);
+  const eraEste = leyendo === boton;
+  speechSynthesis.cancel();
+  if (leyendo) leyendo.textContent = "Escuchar";
+  leyendo = null;
+  if (eraEste) return; // segundo toque: parar
+  // Por frases cortas: Safari corta las lecturas muy largas.
+  const frases = textoLlano(turno.respuesta).replace(/^• /gm, "").match(/[^.!?\n]+[.!?]*/g) || [];
+  const voz = vozEspanola();
+  frases.forEach((frase, i) => {
+    const parte = new SpeechSynthesisUtterance(frase.trim());
+    parte.lang = "es-ES";
+    if (voz) parte.voice = voz;
+    if (i === frases.length - 1) parte.onend = () => { if (leyendo === boton) { boton.textContent = "Escuchar"; leyendo = null; } };
+    speechSynthesis.speak(parte);
+  });
+  leyendo = boton;
+  boton.textContent = "Parar";
+}
+
+async function enviarRespuesta(turno) {
+  const texto = "Pregunta: " + titulo(turno.pregunta) + "\n\n" + textoLlano(turno.respuesta);
+  if (navigator.share) {
+    try { await navigator.share({ title: "Consulta de salud", text: texto }); }
+    catch { /* cancelado */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(texto);
+    mostrarEstado("Respuesta copiada. Pégala donde quieras.");
+  } catch {
+    mostrarEstado("No se pudo compartir desde este navegador.", true);
+  }
+}
+
+function accionesRespuesta(turno) {
+  const fila = document.createElement("div");
+  fila.className = "acciones-respuesta";
+  const oir = document.createElement("button");
+  oir.type = "button";
+  oir.className = "boton secundario pequeno";
+  oir.textContent = "Escuchar";
+  oir.addEventListener("click", () => escuchar(oir, turno));
+  const enviarla = document.createElement("button");
+  enviarla.type = "button";
+  enviarla.className = "boton secundario pequeno";
+  enviarla.textContent = "Enviar";
+  enviarla.addEventListener("click", () => enviarRespuesta(turno));
+  fila.append(oir, enviarla);
+  return fila;
+}
+
+const ESCALAS = [0.85, 1, 1.15, 1.3, 1.5];
+
+function aplicarLetra() {
+  const indice = Math.min(Math.max(estado.letra ?? 1, 0), ESCALAS.length - 1);
+  estado.letra = indice;
+  document.documentElement.style.setProperty("--escala", String(ESCALAS[indice]));
+  $("letra-menos").disabled = indice === 0;
+  $("letra-mas").disabled = indice === ESCALAS.length - 1;
+}
+
+function cambiarLetra(paso) {
+  estado.letra = (estado.letra ?? 1) + paso;
+  aplicarLetra();
+  guardar();
 }
 
 function pintarAnteriores() {
@@ -338,6 +429,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("nueva").addEventListener("click", () => { $("anteriores").hidden = true; nueva(); $("pregunta").focus(); });
   $("ver-anteriores").addEventListener("click", () => { $("anteriores").hidden = !$("anteriores").hidden; });
   $("buscador").addEventListener("submit", buscar);
+  $("letra-mas").addEventListener("click", () => cambiarLetra(1));
+  $("letra-menos").addEventListener("click", () => cambiarLetra(-1));
+  aplicarLetra();
   $("pestana-preguntar").addEventListener("click", () => mostrarVista("preguntar"));
   $("pestana-estudios").addEventListener("click", () => mostrarVista("estudios"));
   pintar();

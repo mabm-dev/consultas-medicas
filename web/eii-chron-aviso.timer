@@ -1,0 +1,11 @@
+[Unit]
+Description=EII-Chron web: comprobación diaria
+
+[Timer]
+OnCalendar=*-*-* 09:30
+# Si el contenedor estaba apagado a esa hora, se comprueba al arrancar.
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

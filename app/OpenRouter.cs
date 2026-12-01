@@ -13,9 +13,21 @@ internal sealed record AiSettings(string Model, string? Key)
     // El mismo modelo que el cerebro rápido de Toreto. "openrouter/auto" elegía modelos caros por pregunta.
     internal const string DefaultModel = "deepseek/deepseek-v4.1-flash-1017";
     internal const string OldDefaultModel = "openrouter/auto";
-    internal string? EffectiveKey => string.IsNullOrWhiteSpace(Key)
-        ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")?.Trim()
+    // Sin clave en el equipo, la app pregunta al servidor propio por Tailscale: la clave, el límite de gasto y el tope
+    // de consultas viven allí. EII_SERVIDOR permite otra dirección.
+    internal const string DefaultServer = "https://eii-salud.tail461237.ts.net";
+    internal const string ServerPrefix = "servidor:";
+
+    private string? LocalKey => string.IsNullOrWhiteSpace(Key)
+        ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")?.Trim() is { Length: > 0 } variable ? variable : null
         : Key;
+
+    internal static string Server =>
+        Environment.GetEnvironmentVariable("EII_SERVIDOR")?.Trim().TrimEnd('/') is { Length: > 0 } custom ? custom : DefaultServer;
+
+    /// <summary>La clave propia del equipo o, si no hay, la marca que hace preguntar a través del servidor.</summary>
+    internal string EffectiveKey => LocalKey ?? ServerPrefix + Server;
+    internal bool UsesServer => LocalKey is null;
 }
 
 internal sealed record AiMessage(string Role, string Content);
@@ -197,8 +209,18 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal async Task<string> AskAsync(string key, string model, IReadOnlyList<AiMessage> history, string question,
         CancellationToken cancellation, string? brief = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        // A través del servidor no se manda clave: la pone él, junto con el modelo y los ajustes baratos.
+        var viaServer = key.StartsWith(AiSettings.ServerPrefix, StringComparison.Ordinal);
+        var destination = Endpoint;
+        if (viaServer)
+        {
+            if (!Uri.TryCreate(key[AiSettings.ServerPrefix.Length..] + "/api/ia", UriKind.Absolute, out var server) ||
+                server.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("La dirección del servidor de IA no es válida.");
+            destination = server;
+        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, destination);
+        if (!viaServer) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Content = JsonContent.Create(new
         {
             model,

@@ -2,3 +2,4 @@
 *.service text eol=lf
 *.py text eol=lf
 *.png binary
+*.timer text eol=lf

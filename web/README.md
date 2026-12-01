@@ -2,7 +2,7 @@
 
 Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Tiene dos pestañas:
 
-- **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Para dictar se usa el micrófono del teclado del iPhone.
+- **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Cada respuesta tiene **Escuchar** (la lee en voz alta) y **Enviar** (menú de compartir del iPhone, por ejemplo WhatsApp). **A− / A+** cambian el tamaño de la letra. Para dictar se usa el micrófono del teclado del iPhone.
 - **Estudios:** búsqueda en Europe PMC (incluye PubMed) escribiendo en español. La IA traduce la búsqueda a términos médicos en inglés; **Explícamelo** abre una conversación nueva con el resumen original del estudio.
 
 En el teléfono no hay que configurar nada: ni clave ni ajustes.
@@ -24,6 +24,29 @@ tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (co
 - Usa los mismos ajustes que la app de Windows: modelo `deepseek/deepseek-v4.1-flash-1017`, el proveedor más barato (`provider.sort = price`), razonamiento corto, 4.000 tokens de salida y el mismo contexto por cuaderno.
 - Admite como mucho 60 llamadas a la IA por hora (`EII_MAX_POR_HORA`), para que un fallo no dispare el gasto. Si la clave deja de valer o se acaba el saldo, la app dice «Consulta con el administrador».
 - Conviene que la clave sea **solo para esta app** y tenga un límite de gasto en OpenRouter.
+
+## Pasarela para la app de Windows
+
+La app de Windows, si el equipo no tiene clave propia, pregunta por `/api/ia`. Acepta el mismo cuerpo que mandaría a
+OpenRouter, pero solo usa los mensajes: el modelo, el proveedor barato, el razonamiento, los 4.000 tokens y la clave los
+pone el servidor, y cuenta para el mismo tope por hora. Devuelve la respuesta de OpenRouter tal cual.
+
+## Aviso diario por Matrix
+
+`aviso.py` se ejecuta cada mañana (`eii-chron-aviso.timer`). Comprueba que el servicio responde, que Tailscale lo
+publica y que la clave de OpenRouter vale y le queda más del 20 % de su límite (consulta `GET /api/v1/key`, que no
+gasta). Si algo falla, envía un mensaje a una sala de Matrix. Para activarlo, crea `/etc/eii-chron-aviso.env`
+(permisos 600) con:
+
+```
+MATRIX_URL=https://tu-servidor-matrix
+MATRIX_TOKEN=token-de-acceso-de-un-usuario-bot
+MATRIX_SALA=!idDeLaSala:tu-servidor
+```
+
+El bot debe estar dentro de la sala. Para probarlo: `sudo -u eii-web env $(cat /etc/eii-chron-web.env /etc/eii-chron-aviso.env | xargs) python3 /opt/eii-chron-web/aviso.py --prueba`,
+o más sencillo, `systemctl start eii-chron-aviso` y `journalctl -u eii-chron-aviso -n 5`. Sin Matrix configurado, el
+resultado solo queda en el registro.
 
 ## Instalación (contenedor LXC con Debian 12)
 
@@ -59,6 +82,6 @@ Desde ahí se abre con su icono, como cualquier app.
 
 ```sh
 python demo_local.py              # http://127.0.0.1:8096, con la IA y Europe PMC simulados
-python -m unittest -v test_servidor
+python -m unittest -v test_servidor test_aviso
 python iconos.py                  # vuelve a dibujar los iconos
 ```

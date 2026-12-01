@@ -316,6 +316,7 @@ internal static class Verify
                 !HealthArea.Hearing.AiBrief.Contains("audición"))
                 throw new InvalidOperationException("Each notebook needs its own AI brief.");
             VerifyEuropePmc();
+            VerifyServerMode();
             if (client.SearchTermsAsync(key, AiSettings.DefaultModel, "cansancio y anemia", HealthArea.Crohn.AiBrief, default)
                     .GetAwaiter().GetResult() != "Crohn disease fatigue anemia" ||
                 !OpenRouterClient.SearchTermsRequest("cansancio").EndsWith("Búsqueda: cansancio") ||
@@ -399,6 +400,58 @@ internal static class Verify
             File.Delete(Path.Combine(directory, "preferencias.dat"));
             foreach (var path in new[] { folder, Path.Combine(directory, HealthArea.Lung.Key) })
                 if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+
+    /// <summary>Sin clave en el equipo, la app pregunta al servidor propio: a /api/ia, por HTTPS y sin mandar clave.</summary>
+    private static void VerifyServerMode()
+    {
+        var previous = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        var previousServer = Environment.GetEnvironmentVariable("EII_SERVIDOR");
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", null);
+            Environment.SetEnvironmentVariable("EII_SERVIDOR", null);
+            var settings = new AiSettings(AiSettings.DefaultModel, null);
+            if (!settings.UsesServer || settings.EffectiveKey != AiSettings.ServerPrefix + AiSettings.DefaultServer ||
+                !OpenRouterClient.ValidKey(settings.EffectiveKey) || new AiSettings(AiSettings.DefaultModel, "sk-propia").UsesServer)
+                throw new InvalidOperationException("Without a local key the app does not use the server.");
+            Environment.SetEnvironmentVariable("EII_SERVIDOR", "https://otro.ejemplo.ts.net/");
+            if (settings.EffectiveKey != AiSettings.ServerPrefix + "https://otro.ejemplo.ts.net")
+                throw new InvalidOperationException("EII_SERVIDOR was ignored.");
+
+            Uri? address = null;
+            string? authorization = "sin pedir";
+            using var http = new HttpClient(new AiHttpStub((request, _) =>
+            {
+                address = request.RequestUri;
+                authorization = request.Headers.Authorization?.ToString();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PaymentRequired)
+                {
+                    Content = new StringContent("""{"error":{"code":402,"message":"Insufficient credits"}}""", Encoding.UTF8, "application/json")
+                });
+            }));
+            var client = new OpenRouterClient(http);
+            try
+            {
+                client.AskAsync(settings.EffectiveKey, AiSettings.DefaultModel, [], "Hola", default).GetAwaiter().GetResult();
+                throw new InvalidOperationException("A server credit error was ignored.");
+            }
+            catch (InvalidOperationException ex) when (ex.Message == OpenRouterClient.AdminNote) { }
+            if (address?.AbsoluteUri != "https://otro.ejemplo.ts.net/api/ia" || authorization is not null)
+                throw new InvalidOperationException("The server request went to the wrong address or carried a key.");
+            try
+            {
+                client.AskAsync(AiSettings.ServerPrefix + "http://inseguro.ejemplo", AiSettings.DefaultModel, [], "Hola", default)
+                    .GetAwaiter().GetResult();
+                throw new InvalidOperationException("A plain HTTP server was accepted.");
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("no es válida")) { }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", previous);
+            Environment.SetEnvironmentVariable("EII_SERVIDOR", previousServer);
         }
     }
 

@@ -225,6 +225,42 @@ class PruebasServidor(unittest.TestCase):
         self.assertEqual(self.pedir("/api/rapida", {"pregunta": ""})[2].decode(), "No he entendido la pregunta. Vuelve a intentarlo.")
         self.assertEqual(self.pedir("/api/rapida", crudo=b"x", tipo="text/plain")[2].decode(), "La petición no es válida.")
 
+    def test_pasarela_de_windows_pone_la_clave_y_los_ajustes(self):
+        cuerpo = {"model": "openai/gpt-caro", "max_tokens": 99999, "provider": {"sort": "throughput"},
+                  "messages": [{"role": "system", "content": "Contexto del cuaderno"}, {"role": "user", "content": "Hola"}]}
+        estado, _, respuesta = self.pedir("/api/ia", cuerpo)
+        self.assertEqual(estado, 200)
+        self.assertEqual(json.loads(respuesta)["choices"][0]["message"]["content"], "Respuesta de prueba.")
+        clave, enviado = Simulado.recibidas[-1]
+        self.assertEqual(clave, "Bearer sk-prueba-no-real")
+        self.assertEqual(enviado["model"], "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(enviado["max_tokens"], 4000)
+        self.assertEqual(enviado["provider"], {"sort": "price"})
+        self.assertEqual(enviado["reasoning"], {"effort": "low"})
+        self.assertEqual(enviado["messages"], cuerpo["messages"])
+
+    def test_pasarela_devuelve_los_errores_de_openrouter(self):
+        Simulado.respuesta_ia = (402, {"error": {"code": 402, "message": "Insufficient credits"}})
+        estado, _, respuesta = self.pedir("/api/ia", {"messages": [{"role": "user", "content": "Hola"}]})
+        self.assertEqual((estado, json.loads(respuesta)["error"]["code"]), (402, 402))
+        Simulado.respuesta_ia = (200, {"choices": [{"finish_reason": "length", "message": {"content": "Qué"}}]})
+        self.assertEqual(json.loads(self.pedir("/api/ia", {"messages": [{"role": "user", "content": "x"}]})[2])
+                         ["choices"][0]["finish_reason"], "length")
+        os.environ["OPENROUTER_API_KEY"] = ""
+        self.assertEqual(self.pedir("/api/ia", {"messages": [{"role": "user", "content": "x"}]})[0], 401)
+
+    def test_pasarela_rechaza_lo_que_no_es_una_consulta(self):
+        malos = [{}, {"messages": []}, {"messages": [{"role": "assistant", "content": "x"}]},
+                 {"messages": [{"role": "user", "content": "x"}, {"role": "system", "content": "y"}, {"role": "user", "content": "z"}]},
+                 {"messages": [{"role": "tool", "content": "x"}]}, {"messages": [{"role": "user", "content": 5}]},
+                 {"messages": [{"role": "user", "content": "x" * (servidor.MAX_PASARELA + 10)}]}]
+        for cuerpo in malos:
+            self.assertEqual(self.pedir("/api/ia", cuerpo)[0], 400, str(cuerpo)[:80])
+        self.assertEqual(Simulado.recibidas, [])
+        servidor.limite = servidor.Limite(1)
+        self.pedir("/api/ia", {"messages": [{"role": "user", "content": "1"}]})
+        self.assertEqual(self.pedir("/api/ia", {"messages": [{"role": "user", "content": "2"}]})[0], 429)
+
     def test_paginas_y_cabeceras(self):
         estado, cabeceras, cuerpo = self.pedir("/")
         self.assertEqual(estado, 200)
