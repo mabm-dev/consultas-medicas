@@ -168,6 +168,28 @@ internal sealed class OpenRouterClient(HttpClient http)
     internal async Task<string?> WriteBriefAsync(string key, string model, string notebook, CancellationToken cancellation) =>
         CleanBrief(await AskAsync(key, model, [], BriefRequest(notebook), cancellation));
 
+    /// <summary>La petición para pasar una búsqueda escrita en español a términos médicos en inglés para Europe PMC.</summary>
+    internal static string SearchTermsRequest(string terms) =>
+        "Convierte esta búsqueda en términos de búsqueda en inglés para PubMed y Europe PMC. Usa los nombres médicos en " +
+        "inglés (por ejemplo «Crohn disease», «fatigue», «iron deficiency anemia»). Si la búsqueda no nombra ninguna " +
+        "enfermedad, añade la del cuaderno. Si ya está en inglés, déjala igual. Responde solo con los términos en una línea, " +
+        "sin comillas, sin explicación y sin operadores. Máximo 12 palabras.\n\nBúsqueda: " + terms;
+
+    /// <summary>Los términos en inglés, o null si la respuesta no sirve (entonces se busca tal cual se escribió).</summary>
+    internal static string? CleanSearchTerms(string answer)
+    {
+        if (answer.Contains(CutNote, StringComparison.Ordinal)) return null;
+        var line = answer.Replace("\r", "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        line = line.Replace("**", "").Trim(' ', '"', '\'', '«', '»', '“', '”', '`', '.', '*', '#');
+        foreach (var label in new[] { "Términos:", "Terminos:", "Search terms:", "Búsqueda:" })
+            if (line.StartsWith(label, StringComparison.OrdinalIgnoreCase)) line = line[label.Length..].Trim();
+        var words = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is 0 or > 16 || line.Length > EuropePmcClient.MaxQuery ? null : string.Join(" ", words);
+    }
+
+    internal async Task<string?> SearchTermsAsync(string key, string model, string terms, string? brief, CancellationToken cancellation) =>
+        CleanSearchTerms(await AskAsync(key, model, [], SearchTermsRequest(terms), cancellation, brief));
+
     /// <summary>Las instrucciones fijas y, si hay cuaderno, de qué enfermedad hablamos y para qué sirve el chat.</summary>
     internal static string SystemPrompt(string? brief) =>
         string.IsNullOrWhiteSpace(brief) ? Instructions : Instructions + "\n" + brief.Trim();

@@ -193,6 +193,8 @@ internal sealed partial class MainWindow
             if (!applyingDraft) chat.Draft = question.Text;
         };
         Add(footer, composer, 7);
+        var dictate = DictateButton(question);
+        Add(footer, dictate, 5);
         var transfer = Action("Continuar en nueva conversación", () => CreateThread(true), true);
         Add(footer, transfer, 5);
         var status = Text("", 12, Accent);
@@ -239,6 +241,8 @@ internal sealed partial class MainWindow
             restart.IsEnabled = chat.Available && !busyHere && (thread.Turns.Count > 0 || chat.Threads.Count > 1);
             newThread.IsEnabled = chat.Available;
             composer.Visibility = isClosed ? Visibility.Collapsed : Visibility.Visible;
+            dictate.Visibility = composer.Visibility;
+            dictate.IsEnabled = question.IsEnabled;
             transfer.Visibility = isClosed ? Visibility.Visible : Visibility.Collapsed;
             var percent = Math.Min(100, AiThreadContext.Size(thread) * 100L / AiThreadContext.Budget);
             contextLabel.Text = isClosed ? "Cerrada" : $"Contexto {percent}%";
@@ -259,7 +263,16 @@ internal sealed partial class MainWindow
             foreach (var turn in thread.Turns.TakeLast(chat.VisibleTurns))
             {
                 Add(rows, ChatMessage("Tú", turn.Question, Tint), 8);
-                if (turn.Answer is not null) Add(rows, ChatMessage("Respuesta de la IA", turn.Answer, Surface, true), 14);
+                if (turn.Answer is null) continue;
+                var answer = ChatMessage("Respuesta de la IA", turn.Answer, Surface, true);
+                if (!demo && chat.Area.Key == Area.Key && answer.Child is StackPanel body)
+                {
+                    var keep = Action("Guardar en I+D", () => SaveAnswer(turn), false, "");
+                    keep.ToolTip = "Guarda esta explicación como ficha en I+D para releerla o llevarla a la consulta";
+                    keep.Margin = new Thickness(0, 6, 0, 0);
+                    body.Children.Add(keep);
+                }
+                Add(rows, answer, 14);
             }
             if (thread.Summary is not null)
                 Add(rows, ChatMessage("Resumen de traspaso · extractos", thread.Summary, Tint, true), 10);

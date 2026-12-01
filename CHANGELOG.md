@@ -7,6 +7,15 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.10.0 · 1 de diciembre de 2026
+
+- **Copia automática:** una vez por semana, al abrir la app, guarda una copia de cada cuaderno en la carpeta elegida (un USB u OneDrive) y conserva las cuatro últimas. Si la carpeta no está, lo avisa en Copias de seguridad.
+- **Búsqueda de estudios en español:** la IA traduce lo que escribes a términos médicos en inglés antes de buscar en Europe PMC, y la app muestra cómo lo ha buscado. Se puede desactivar.
+- **Guardar en I+D:** desde cada estudio encontrado y debajo de cada respuesta de la IA.
+- **Mi consulta:** el resumen puede incluir los síntomas, citas y cambios de la línea de tiempo y lo leído en I+D; botón para marcar lo de los últimos 3 meses.
+- **Letra grande** para toda la aplicación y **Dictar** (dictado de Windows) en el chat, en las notas de la consulta y en la línea de tiempo.
+- El menú lateral es algo más ancho: «Copias de seguridad» ya no sale cortado.
+
 ## Windows 1.9.0 · 30 de noviembre de 2026
 
 - Se retira el «Análisis a fondo»: todas las preguntas usan el modo normal.

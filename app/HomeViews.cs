@@ -19,6 +19,10 @@ internal sealed partial class MainWindow
         name.Margin = new Thickness(0, 0, 19, 0);
         DockPanel.SetDock(name, Dock.Left);
         bar.Children.Add(name);
+        var large = LargeTextToggle();
+        large.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(large, Dock.Right);
+        bar.Children.Add(large);
         areaNavigation.HorizontalAlignment = HorizontalAlignment.Right;
         bar.Children.Add(areaNavigation);
         return new Border { Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
@@ -151,7 +155,7 @@ internal sealed partial class MainWindow
             selectedAdvanceTopic = null;
             RefreshAreaNavigation();
             sidebar.Visibility = Visibility.Visible;
-            workspaceShell.ColumnDefinitions[0].Width = new GridLength(190);
+            workspaceShell.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
             content.MaxWidth = double.PositiveInfinity;
         }
         Navigate("Vista general");

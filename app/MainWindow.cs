@@ -57,6 +57,7 @@ internal sealed partial class MainWindow : Window
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 14;
 
+        LoadPreferences();
         frame = new DockPanel { Background = BackgroundPaint };
         Content = frame;
         var top = HeaderBar();
@@ -67,7 +68,7 @@ internal sealed partial class MainWindow : Window
             if (aiSidebar is not null) aiSidebar.Width = e.NewSize.Width < 1020 ? 280 : 338;
         };
         workspaceShell = new Grid { Background = BackgroundPaint };
-        workspaceShell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        workspaceShell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SidebarWidth) });
         workspaceShell.ColumnDefinitions.Add(new ColumnDefinition());
         frame.Children.Add(workspaceShell);
 
@@ -93,6 +94,8 @@ internal sealed partial class MainWindow : Window
         Grid.SetColumn(scroller, 1);
         workspaceShell.Children.Add(scroller);
         ShowHome();
+        ApplyLargeText();
+        Loaded += async (_, _) => await RunAutoBackup();
     }
 
     internal void ShowDemoForVerification(string destination)

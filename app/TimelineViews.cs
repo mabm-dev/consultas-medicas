@@ -58,7 +58,8 @@ internal sealed partial class MainWindow
         Add(fields, Field("Fecha", date), 8);
         Add(fields, Field("Tipo de anotación", kind), 8);
         Add(fields, Field("Título", title), 8);
-        Add(fields, Field("Notas", notes), 8);
+        Add(fields, Field("Notas", notes), 4);
+        if (!demo) Add(fields, DictateButton(notes), 8);
         if (demo)
         {
             fields.IsEnabled = false;
@@ -143,6 +144,7 @@ internal sealed partial class MainWindow
         }), 8);
         Add(options, row, 10);
         Add(options, feedback);
-        Add(content, Card(options));
+        Add(content, Card(options), 14);
+        Add(content, AutoBackupCard());
     }
 }

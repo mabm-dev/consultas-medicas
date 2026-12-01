@@ -21,17 +21,17 @@ En **I+D**, registra preguntas, población, hallazgos, fecha de revisión y duda
 
 ## Consulta a la IA
 
-El panel derecho aparece al abrir un cuaderno. Usa la conexión de IA preparada para la cuenta de Windows. Escribe una pregunta y pulsa la flecha de envío.
+El panel derecho aparece al abrir un cuaderno. Usa la conexión de IA preparada para la cuenta de Windows. Escribe una pregunta y pulsa la flecha de envío, o pulsa **Dictar** y habla: Windows escribe lo que dices (es el dictado de Windows, Windows + H; la primera vez puede pedir activar el reconocimiento de voz en línea). Debajo de cada respuesta, **Guardar en I+D** la conserva como ficha para releerla o llevarla a la consulta.
 
 Cada enfermedad tiene su propia lista de conversaciones. Las preguntas y respuestas quedan cifradas en el equipo y se conservan al cerrar. Cada envío comparte el texto de la pregunta y el contexto de la conversación seleccionada con OpenRouter. En **Avances → Preguntar a la IA** se prepara un borrador para que pegues el resumen del estudio antes de enviarlo. Los archivos e informes permanecen en el cuaderno. Cada cuaderno indica a la IA de qué enfermedad se trata y para qué sirve el chat (en los cuadernos propios lo redacta la IA al crearlos; se ve y se corrige en **Contexto**), y las respuestas se muestran con títulos, negritas y listas.
 
-**Buscar estudios.** En **I+D → Buscar estudios** la app busca en Europe PMC (que incluye PubMed) y trae el resumen original de cada estudio, con autores, revista, año y tipo (revisión, ensayo, caso clínico…). Puedes filtrar por revisiones y metaanálisis o por ensayos clínicos. **Preguntar a la IA** abre una conversación nueva con el resumen ya escrito, para que la IA explique el estudio real y no lo invente. Los términos de búsqueda se envían a Europe PMC (EMBL-EBI); nada del cuaderno sale del equipo.
+**Buscar estudios.** En **I+D → Buscar estudios** puedes escribir en español («cansancio y anemia»): con **Traducir al inglés con la IA** marcado, la IA lo convierte en términos médicos en inglés y añade la enfermedad del cuaderno si no la nombras, porque casi todos los estudios están en inglés. La app busca en Europe PMC (que incluye PubMed) y trae el resumen original de cada estudio, con autores, revista, año y tipo (revisión, ensayo, caso clínico…). Puedes filtrar por revisiones y metaanálisis o por ensayos clínicos. **Preguntar a la IA** abre una conversación nueva con el resumen ya escrito, para que la IA explique el estudio real y no lo invente. **Guardar en I+D** guarda el estudio como ficha con su enlace. Los términos de búsqueda se envían a la IA (para traducirlos) y a Europe PMC (EMBL-EBI); nada del cuaderno sale del equipo.
 
 Al llenar el presupuesto de contexto del panel o alcanzar el límite indicado por el modelo, la conversación se cierra en modo lectura. **Continuar en nueva conversación** abre otro hilo con un resumen local de extractos como punto de partida. El historial permanece disponible en la lista superior.
 
 La exportación ZIP del cuaderno contiene el historial clínico y de investigación. La configuración de OpenRouter y las conversaciones de IA se guardan aparte del ZIP.
 
-**Mi consulta** reúne notas y permite exportar los resultados elegidos en PDF o texto. El PDF incluye la fecha, el rango y las referencias disponibles al informe y a la página.
+**Mi consulta** reúne notas y permite exportar en PDF o texto lo que elijas: resultados, informes, síntomas, citas y cambios de la línea de tiempo, y lo que has leído en I+D. **Marcar lo de los últimos 3 meses** lo selecciona de una vez. El PDF incluye la fecha, el rango y las referencias disponibles al informe y a la página.
 
 La app usa el visor de PDF de Windows y Tesseract para el reconocimiento local en español. También puedes transcribir cualquier resultado a mano. El equipo sanitario interpreta el significado clínico de los resultados.
 
@@ -40,6 +40,10 @@ La app usa el visor de PDF de Windows y Tesseract para el reconocimiento local e
 El cuaderno de Crohn conserva sus datos en `%LOCALAPPDATA%\EII-Chron`. Hipoacusia, EPOC y los cuadernos nuevos se guardan en subcarpetas separadas. Todos los cuadernos se cifran con DPAPI para la cuenta de Windows. La aplicación no sincroniza estos datos. Los archivos originales permanecen en su ubicación anterior. Los vínculos a las publicaciones y las búsquedas generales abren el navegador.
 
 En **Copias de seguridad → Crear copia**, guarda un ZIP portátil del cuaderno abierto. El ZIP y los resúmenes exportados contienen datos de salud legibles. Guárdalos en un lugar privado. **Restaurar copia** valida los documentos y, tras confirmación, reemplaza el cuaderno del área correspondiente. Las copias creadas con EII-Chron 1.2 pertenecen al área **EII-Chron**.
+
+**Copia automática.** En **Copias de seguridad → Elegir carpeta**, elige un USB o una carpeta de OneDrive. Una vez por semana, al abrir la app, se guarda allí una copia de cada cuaderno con datos (`<cuaderno>-copia-auto-AAAA-MM-DD.zip`) y se conservan las cuatro últimas de cada uno. Si la carpeta no está (el USB desconectado), la app lo indica en esa misma pantalla y lo vuelve a intentar al abrirse. Se recuperan con **Restaurar copia**. Las conversaciones con la IA no se incluyen.
+
+**Letra grande**, arriba a la derecha, agranda toda la aplicación y se recuerda al volver a abrirla.
 
 ## Compilar
 

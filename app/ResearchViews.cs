@@ -114,6 +114,7 @@ internal sealed partial class MainWindow
     private int studyFilter;
     private bool studyNewest;
     private (int Total, List<Study> Studies)? studyResults;
+    private string? studySearchedAs;
     private CancellationTokenSource? studySearch;
 
     private Border StudySearch()
@@ -137,8 +138,15 @@ internal sealed partial class MainWindow
         Place(columns, Field("Tipo de estudio", filter), 0);
         Place(columns, Field("Orden", order), 2);
         Add(search, columns, 6);
-        Add(search, Text("Los términos se envían a Europe PMC (EMBL-EBI). No se envía nada de tu cuaderno. Mejor en inglés: " +
-            "«crohn ustekinumab», «ulcerative colitis diet».", 12, Muted), 6);
+        var translate = new CheckBox
+        {
+            Content = Text("Traducir al inglés con la IA (encuentra muchos más estudios)", 13), Foreground = Ink,
+            IsChecked = preferences.TranslateSearch
+        };
+        translate.Click += (_, _) => SavePreferences(preferences with { TranslateSearch = translate.IsChecked == true });
+        Add(search, translate, 6);
+        Add(search, Text("Puedes escribir en español, por ejemplo «cansancio y anemia». Los términos se envían a la IA para traducirlos " +
+            "y a Europe PMC (EMBL-EBI) para buscar. No se envía nada de tu cuaderno.", 12, Muted), 6);
         var external = new WrapPanel();
         Add(external, Action("Abrir en PubMed", () =>
         {
@@ -157,8 +165,9 @@ internal sealed partial class MainWindow
         {
             results.Children.Clear();
             if (studyResults is not { } found) return;
-            status.Text = found.Studies.Count == 0 ? "No hay estudios con resumen para esa búsqueda."
-                : $"{found.Studies.Count} de {found.Total:N0} estudios con resumen.";
+            status.Text = (found.Studies.Count == 0 ? "No hay estudios con resumen para esa búsqueda."
+                : $"{found.Studies.Count} de {found.Total:N0} estudios con resumen.") +
+                (studySearchedAs is { } used ? $" Buscado en inglés como «{used}»." : "");
             foreach (var study in found.Studies)
             {
                 var card = new StackPanel();
@@ -170,6 +179,12 @@ internal sealed partial class MainWindow
                 var actions = new WrapPanel();
                 Add(actions, Action("Leer fuente", () => OpenSource(study.Link)), 8);
                 Add(actions, Action("Preguntar a la IA", () => AskAboutStudy(study)), 8);
+                if (!demo)
+                {
+                    var keep = Action("Guardar en I+D", () => { }, false, "\uE74E");
+                    keep.Click += (_, _) => keep.Content = SaveStudy(study) ? "Guardado en I+D" : keep.Content;
+                    Add(actions, keep, 8);
+                }
                 Add(card, actions);
                 var item = Card(card);
                 item.Background = Rail;
@@ -191,7 +206,24 @@ internal sealed partial class MainWindow
             status.Text = "Buscando…";
             try
             {
-                studyResults = await EuropePmcClient.Default.SearchAsync(terms, (StudyFilter)studyFilter, studyNewest, request.Token);
+                var searchTerms = terms;
+                studySearchedAs = null;
+                var key = aiSettings.EffectiveKey;
+                if (translate.IsChecked == true && !string.IsNullOrWhiteSpace(key) && OpenRouterClient.ValidKey(key))
+                {
+                    status.Text = "Traduciendo la búsqueda…";
+                    try
+                    {
+                        if (await OpenRouterClient.Default.SearchTermsAsync(key, aiSettings.Model, terms, BriefFor(Area), request.Token) is { } english)
+                        {
+                            searchTerms = english;
+                            if (!string.Equals(english, terms, StringComparison.OrdinalIgnoreCase)) studySearchedAs = english;
+                        }
+                    }
+                    catch (Exception) when (!request.IsCancellationRequested) { /* Sin traducción: se busca tal cual. */ }
+                    status.Text = "Buscando…";
+                }
+                studyResults = await EuropePmcClient.Default.SearchAsync(searchTerms, (StudyFilter)studyFilter, studyNewest, request.Token);
                 Show();
             }
             catch (OperationCanceledException) { if (!request.IsCancellationRequested) status.Text = "Europe PMC tardó demasiado."; }
@@ -213,6 +245,66 @@ internal sealed partial class MainWindow
         };
         Show();
         return Card(search);
+    }
+
+    /// <summary>Lo guardado de una lectura, en texto llano para el resumen de consulta (sin marcas de formato y acotado).</summary>
+    internal static string ConsultationFindings(Topic topic)
+    {
+        var lines = topic.Findings.Replace("\r", "").Split('\n')
+            .Select(l => l.Trim().TrimStart('#', '>', ' ').Replace("**", "").Replace("`", ""))
+            .Where(l => l.Length > 0 && !l.StartsWith("[Respuesta cortada", StringComparison.Ordinal));
+        var text = string.Join("\n", lines);
+        if (text.Length > 900) text = text[..900].TrimEnd() + "…";
+        return topic.Source.Length > 0 ? $"{text}\nFuente: {topic.Source}" : text;
+    }
+
+    /// <summary>Guarda un estudio encontrado como ficha de I+D, para volver a él. No duplica el mismo enlace.</summary>
+    private bool SaveStudy(Study study)
+    {
+        if (demo) return false;
+        if (personal.Topics.Any(t => t.Source == study.Link))
+        {
+            Error("Este estudio ya está guardado en I+D.");
+            return false;
+        }
+        var topic = new Topic(Guid.NewGuid(), study.Title, ReferenceMaterial.States[0], "¿Qué aporta este estudio?",
+            $"{study.Kind} · {study.Citation}", study.Link, null);
+        return Commit(() => personal.Topics.Add(topic));
+    }
+
+    /// <summary>Guarda una respuesta de la IA como ficha de I+D: el título del estudio si lo hay, la explicación y el enlace.</summary>
+    private void SaveAnswer(AiTurn turn)
+    {
+        if (demo || chat.Area.Key != Area.Key || turn.Answer is null)
+        {
+            chat.Messages[chat.Selected] = "Abre tus datos de este cuaderno para guardar la respuesta.";
+            updateAiPanel?.Invoke(false);
+            return;
+        }
+        var answer = turn.Answer.Replace(OpenRouterClient.CutNote, "").Trim();
+        if (personal.Topics.Any(t => t.Findings == answer))
+        {
+            chat.Messages[chat.Selected] = "Esta respuesta ya está guardada en I+D.";
+            updateAiPanel?.Invoke(false);
+            return;
+        }
+        var (title, question) = AnswerTitle(turn.Question);
+        var link = System.Text.RegularExpressions.Regex.Match(turn.Question, @"https://[^\s]+").Value;
+        var topic = new Topic(Guid.NewGuid(), title, "Resumida", question, answer, link, DateOnly.FromDateTime(DateTime.Today));
+        chat.Messages[chat.Selected] = Commit(() => personal.Topics.Add(topic))
+            ? "Respuesta guardada en I+D." : "No se pudo guardar la respuesta.";
+        updateAiPanel?.Invoke(false);
+        if (section == "I+D") Navigate("I+D");
+    }
+
+    /// <summary>Si la pregunta es la de un estudio, su título; si no, la propia pregunta acortada.</summary>
+    internal static (string Title, string Question) AnswerTitle(string question)
+    {
+        var lines = question.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        if (lines.Length > 1 && lines[0].StartsWith("Explícame este estudio", StringComparison.Ordinal))
+            return (AiThreadContext.Title(lines[1]), "¿Qué aporta este estudio?");
+        var text = AiThreadContext.Title(question);
+        return (text, question.Length > 600 ? text : question.Trim());
     }
 
     private void EditTopic(Topic? previous)
@@ -289,10 +381,13 @@ internal sealed partial class MainWindow
         if (!demo)
         {
             var status = Text("", 13, Muted);
-            Add(content, Action("Guardar notas", () =>
+            var noteActions = new WrapPanel();
+            Add(noteActions, Action("Guardar notas", () =>
             {
                 if (Commit(() => personal.Consultation = notes.Text)) status.Text = "Notas guardadas.";
-            }, true), 7);
+            }, true), 8);
+            Add(noteActions, DictateButton(notes), 8);
+            Add(content, noteActions, 7);
             Add(content, status, 13);
         }
         var items = Current.Readings.OrderByDescending(r => r.Date).Select(r =>
@@ -305,19 +400,35 @@ internal sealed partial class MainWindow
                 details.Add($"Informe: {report.Title}{(r.Page is int page ? $", pág. {page}" : "")}");
                 if (!string.IsNullOrWhiteSpace(report.Laboratory)) details.Add(report.Laboratory);
             }
-            return new ConsultationItem("Resultados", $"{Format(r.Date)} · {r.Marker} · {ValueLabel(r)} {r.Unit}", string.Join(" · ", details));
+            return (Item: new ConsultationItem("Resultados", $"{Format(r.Date)} · {r.Marker} · {ValueLabel(r)} {r.Unit}", string.Join(" · ", details)),
+                Date: (DateOnly?)r.Date);
         }).Concat(Current.Reports.OrderByDescending(r => r.Date)
-            .Select(r => new ConsultationItem("Informes", $"{Format(r.Date)} · {r.Title} · {r.Kind}", r.Laboratory ?? ""))).ToArray();
-        var choices = new List<(ConsultationItem Item, CheckBox Box)>();
-        foreach (var category in items.GroupBy(i => i.Kind))
+            .Select(r => (Item: new ConsultationItem("Informes", $"{Format(r.Date)} · {r.Title} · {r.Kind}", r.Laboratory ?? ""), Date: (DateOnly?)r.Date)))
+        .Concat(Current.Timeline.OrderByDescending(e => e.Date)
+            .Select(e => (Item: new ConsultationItem("Síntomas, citas y cambios", $"{Format(e.Date)} · {e.Kind} · {e.Title}", e.Notes), Date: (DateOnly?)e.Date)))
+        .Concat(Current.Topics.Where(t => t.Findings.Trim().Length > 0)
+            .Select(t => (Item: new ConsultationItem("Lo que he leído", t.Title, ConsultationFindings(t)), Date: t.ReviewedOn))).ToArray();
+        var choices = new List<(ConsultationItem Item, DateOnly? Date, CheckBox Box)>();
+        if (!demo && items.Length > 0)
+        {
+            var since = DateOnly.FromDateTime(DateTime.Today.AddMonths(-3));
+            var quick = Action("Marcar lo de los últimos 3 meses", () =>
+            {
+                foreach (var choice in choices)
+                    if (choice.Date is DateOnly day && day >= since) choice.Box.IsChecked = true;
+            });
+            quick.ToolTip = "Marca resultados, informes, anotaciones y lecturas desde " + Format(since);
+            Add(content, quick, 12);
+        }
+        foreach (var category in items.GroupBy(i => i.Item.Kind))
         {
             Add(content, Text(category.Key, 17, Ink, true), 8);
-            foreach (var item in category)
+            foreach (var (item, date) in category)
             {
                 var box = new CheckBox { Content = Text(item.Label), Foreground = Ink };
                 AutomationProperties.SetName(box, item.Label);
                 Add(content, Card(box), 6);
-                choices.Add((item, box));
+                choices.Add((item, date, box));
             }
         }
         if (demo) return;

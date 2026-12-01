@@ -55,6 +55,7 @@ internal static class Verify
             VerifyAreaIsolation(store, directory);
             var oldThread = VerifyAi(store, directory);
             VerifyMarkdown(preview);
+            VerifyAutoBackupAndNotes(store, directory);
             var custom = HealthArea.Custom(HealthArea.NormalizeName("  Cuaderno   de prueba "));
             store.SaveCustomAreas([custom]);
             if (store.LoadCustomAreas().Single().Key != HealthArea.Custom("CUADERNO DE PRUEBA").Key)
@@ -87,6 +88,20 @@ internal static class Verify
             VerifyVisible("Resumen de la conversación anterior");
             if (!store.LoadConversations().Any(t => t.Context == oldThread.Summary && t.Summary is null))
                 throw new InvalidOperationException("The continuation did not persist the handoff summary.");
+            Click("Copias de seguridad");
+            VerifyVisible("Copia automática");
+            VerifyVisible("Desactivada.");
+            Snapshot(".backups.png");
+            if (!Visuals((DependencyObject)window.Content).OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Dictar"))
+                throw new InvalidOperationException("The AI panel has no dictation button.");
+            Click("Letra grande");
+            if (((FrameworkElement)window.Content).LayoutTransform is not ScaleTransform { ScaleX: MainWindow.LargeScale } ||
+                !store.LoadPreferences().LargeText)
+                throw new InvalidOperationException("Large text was not applied or not remembered.");
+            Snapshot(".large.png");
+            Click("Letra grande");
+            if (!((FrameworkElement)window.Content).LayoutTransform.Value.IsIdentity || store.LoadPreferences().LargeText)
+                throw new InvalidOperationException("Large text could not be turned off.");
             Click("Inicio");
             VerifyVisible("Tus cuadernos");
             VerifyHomeWithoutChat();
@@ -133,6 +148,11 @@ internal static class Verify
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bitmap));
             using (var file = File.Create(preview)) png.Save(file);
+            window.ShowDemoForVerification("Mi consulta");
+            Layout();
+            VerifyVisible("Síntomas, citas y cambios");
+            VerifyVisible("Lo que he leído");
+            Snapshot(".consultation.png");
             window.ShowDemoForVerification("I+D");
             Layout();
             var research = Visuals((DependencyObject)window.Content).ToArray();
@@ -154,6 +174,16 @@ internal static class Verify
                     .Single(button => AutomationProperties.GetName(button) == name)
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Layout();
+            }
+
+            void Snapshot(string suffix)
+            {
+                var image = new RenderTargetBitmap(1160, 790, 96, 96, PixelFormats.Pbgra32);
+                image.Render((Visual)window.Content);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(image));
+                using var output = File.Create(Path.ChangeExtension(preview, suffix));
+                encoder.Save(output);
             }
 
             void VerifyVisible(string title)
@@ -221,6 +251,10 @@ internal static class Verify
                 var payload = json.RootElement;
                 var messages = payload.GetProperty("messages");
                 var last = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!;
+                if (last.StartsWith("Convierte esta búsqueda", StringComparison.Ordinal))
+                    return messages.GetArrayLength() != 2 || !messages[0].GetProperty("content").GetString()!.Contains("enfermedad inflamatoria intestinal")
+                        ? throw new InvalidOperationException("A search translation carried a conversation or lacked the notebook.")
+                        : Reply(HttpStatusCode.OK, """{"choices":[{"message":{"role":"assistant","content":"**Términos:** Crohn disease fatigue anemia\n\nNota: he añadido la enfermedad."}}]}""");
                 if (last.StartsWith("Voy a crear", StringComparison.Ordinal))
                     return messages.GetArrayLength() != 2 ? throw new InvalidOperationException("A notebook brief request carried a conversation.")
                         : last.Contains("«Inventada»")
@@ -282,6 +316,13 @@ internal static class Verify
                 !HealthArea.Hearing.AiBrief.Contains("audición"))
                 throw new InvalidOperationException("Each notebook needs its own AI brief.");
             VerifyEuropePmc();
+            if (client.SearchTermsAsync(key, AiSettings.DefaultModel, "cansancio y anemia", HealthArea.Crohn.AiBrief, default)
+                    .GetAwaiter().GetResult() != "Crohn disease fatigue anemia" ||
+                !OpenRouterClient.SearchTermsRequest("cansancio").EndsWith("Búsqueda: cansancio") ||
+                OpenRouterClient.CleanSearchTerms("Qué tasas\n\n" + OpenRouterClient.CutNote) is not null ||
+                OpenRouterClient.CleanSearchTerms(string.Join(" ", Enumerable.Repeat("palabra", 30))) is not null ||
+                OpenRouterClient.CleanSearchTerms("«ulcerative colitis diet».") != "ulcerative colitis diet")
+                throw new InvalidOperationException("The Spanish search was not turned into usable English terms.");
             try
             {
                 client.AskAsync(key, AiSettings.DefaultModel, history, "límite", default).GetAwaiter().GetResult();
@@ -298,6 +339,66 @@ internal static class Verify
                 foreach (var file in Directory.EnumerateFiles(folder)) File.Delete(file);
                 Directory.Delete(folder);
             }
+        }
+    }
+
+    /// <summary>La copia semanal de todos los cuadernos, los ajustes cifrados y lo que se guarda desde estudios y respuestas.</summary>
+    private static void VerifyAutoBackupAndNotes(JournalStore root, string directory)
+    {
+        var folder = Path.Combine(directory, "copias");
+        var lung = root.ForArea(HealthArea.Lung);
+        try
+        {
+            root.SavePreferences(new AppPreferences(BackupFolder: @"E:\Copias secretas"));
+            if (root.LoadPreferences().BackupFolder != @"E:\Copias secretas" ||
+                Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(directory, "preferencias.dat"))).Contains("secretas"))
+                throw new InvalidOperationException("The preferences were not stored encrypted.");
+            var now = new DateTime(2026, 12, 1, 10, 0, 0);
+            if (AutoBackup.Due(new AppPreferences(), now) || !AutoBackup.Due(new AppPreferences(BackupFolder: folder), now) ||
+                AutoBackup.Due(new AppPreferences(BackupFolder: folder, LastAutoBackup: now.AddDays(-6)), now) ||
+                !AutoBackup.Due(new AppPreferences(BackupFolder: folder, LastAutoBackup: now.AddDays(-7)), now))
+                throw new InvalidOperationException("The weekly backup schedule is wrong.");
+            try
+            {
+                AutoBackup.Run(root, HealthArea.All, folder, now);
+                throw new InvalidOperationException("A missing backup folder was ignored.");
+            }
+            catch (DirectoryNotFoundException) { }
+            Directory.CreateDirectory(folder);
+            lung.Save(new Journal { Consultation = "Nota de EPOC" });
+            File.WriteAllText(Path.Combine(folder, "EPOC-copia-propia.zip"), "no es mía");
+            for (var week = 0; week < 6; week++)
+                if (AutoBackup.Run(root, HealthArea.All, folder, now.AddDays(week * 7)) != 2)
+                    throw new InvalidOperationException("The backup did not copy exactly the notebooks that have data.");
+            var copies = Directory.GetFiles(folder).Select(f => Path.GetFileName(f)).ToArray();
+            if (copies.Count(c => c.StartsWith("EPOC-copia-auto-")) != AutoBackup.Keep ||
+                copies.Count(c => c.StartsWith("EII-Chron-copia-auto-")) != AutoBackup.Keep ||
+                !copies.Contains("EPOC-copia-propia.zip") || copies.Any(c => c.StartsWith("Hipoacusia")) ||
+                !copies.Contains("EPOC-copia-auto-2027-01-05.zip") || copies.Contains("EPOC-copia-auto-2026-12-08.zip"))
+                throw new InvalidOperationException("Old automatic copies were not pruned correctly.");
+            using (var input = File.OpenRead(Path.Combine(folder, "EPOC-copia-auto-2027-01-05.zip")))
+                if (JournalStore.BackupArea(input).Key != HealthArea.Lung.Key)
+                    throw new InvalidOperationException("An automatic copy belongs to the wrong notebook.");
+            using (var input = File.OpenRead(Path.Combine(folder, "EPOC-copia-auto-2027-01-05.zip")))
+                if (lung.RestoreBackup(input, lung.Load()).Consultation != "Nota de EPOC")
+                    throw new InvalidOperationException("An automatic copy could not be restored.");
+            if (AutoBackup.FileName("Mi: enfermedad?") != "Mi_ enfermedad_" || AutoBackup.FileName(" . ") != "Cuaderno")
+                throw new InvalidOperationException("Notebook names were not made safe for file names.");
+
+            var study = MainWindow.AnswerTitle("Explícame este estudio en español sencillo.\n\nGuselkumab en Crohn\nAutores · Revista · 2025");
+            var plain = MainWindow.AnswerTitle("¿Qué es la calprotectina?");
+            if (study != ("Guselkumab en Crohn", "¿Qué aporta este estudio?") || plain != ("¿Qué es la calprotectina?", "¿Qué es la calprotectina?"))
+                throw new InvalidOperationException("A saved answer got the wrong title.");
+            var reading = MainWindow.ConsultationFindings(new Topic(Guid.NewGuid(), "T", "Resumida", "Q",
+                "## Qué encontraron\n- **Mejoró** la `remisión`\n\n" + OpenRouterClient.CutNote, "https://pubmed.ncbi.nlm.nih.gov/1/"));
+            if (reading != "Qué encontraron\n- Mejoró la remisión\nFuente: https://pubmed.ncbi.nlm.nih.gov/1/")
+                throw new InvalidOperationException("A saved reading was not cleaned for the consultation summary.");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(directory, "preferencias.dat"));
+            foreach (var path in new[] { folder, Path.Combine(directory, HealthArea.Lung.Key) })
+                if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
         }
     }
 
