@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
         var related = Choice(new[] { "Sin vínculo" }.Concat(topics.Select(t => t.Title)), "Investigación relacionada");
         related.SelectedIndex = Array.FindIndex(topics, t => t.Id == previous?.TopicId) + 1;
         Add(fields, Field("Título", name), 10);
-        Add(fields, Field("Fecha de la prueba", date), 10);
+        Add(fields, Field("Fecha en que se realizó la prueba", date), 10);
         Add(fields, Field("Tipo de prueba", kinds), 10);
         Add(fields, Field("Laboratorio o centro (opcional)", laboratory), 10);
         Add(fields, Field("Apuntes", notes), 10);
@@ -193,7 +193,7 @@ internal sealed partial class MainWindow
         Place(row, Field("Valor", value), 0);
         Place(row, Field("Unidad", unit), 2);
         Add(fields, row, 9);
-        Add(fields, Field("Fecha de la muestra o prueba", date), 9);
+        Add(fields, Field("Fecha en que se realizó la prueba", date), 9);
         Add(fields, Field("Rango tal como aparece en el informe (opcional)", range), 9);
         Add(fields, Field("Método tal como aparece en el informe (opcional)", method), 9);
         if (report is not null) Add(fields, Field("Página del informe (opcional)", page), 9);

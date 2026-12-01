@@ -161,7 +161,7 @@ function pintarResultados(zona) {
     el("h2", { clase: "titulo-tarjeta", texto: "Apuntar un resultado" }), lista,
     campo("Prueba o marcador", marcador),
     el("div", { clase: "opciones" }, campo("Valor", valor), campo("Unidad", unidad)),
-    el("div", { clase: "opciones" }, campo("Fecha", dia), campo("Rango", rango)),
+    campo("Fecha en que se realizó la prueba", dia), campo("Rango", rango),
     el("button", { clase: "boton principal", type: "submit", texto: "Guardar resultado" }));
   formulario.addEventListener("submit", async (evento) => {
     evento.preventDefault();
@@ -250,7 +250,7 @@ function pintarInformes(zona) {
   const archivo = el("input", { type: "file", accept: "image/*,application/pdf" });
   const formulario = el("form", { clase: "tarjeta" },
     el("h2", { clase: "titulo-tarjeta", texto: "Guardar un informe" }),
-    campo("Título", titulo), el("div", { clase: "opciones" }, campo("Tipo", tipo), campo("Fecha", dia)),
+    campo("Título", titulo), campo("Tipo", tipo), campo("Fecha en que se realizó la prueba", dia),
     campo("Foto o PDF (puedes hacer la foto ahora)", archivo), campo("Notas", notas),
     el("button", { clase: "boton principal", type: "submit", texto: "Guardar informe" }));
   formulario.addEventListener("submit", async (evento) => {
