@@ -5,7 +5,7 @@ Una app web que se instala en la pantalla de inicio del iPhone y se abre como cu
 - **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Cada respuesta tiene **Escuchar** (la lee en voz alta) y **Enviar** (menú de compartir del iPhone, por ejemplo WhatsApp). **A− / A+** cambian el tamaño de la letra. Para dictar se usa el micrófono del teclado del iPhone.
 - **Estudios:** búsqueda en Europe PMC (incluye PubMed) escribiendo en español. La IA traduce la búsqueda a términos médicos en inglés; **Explícamelo** abre una conversación nueva con el resumen original del estudio.
 
-- **Cuaderno:** resultados con gráfica (calprotectina, ferritina…), informes con foto o PDF, línea de tiempo (síntomas, citas, tratamiento, notas), **I+D** (fichas de investigación, las mismas que en Windows) y **Mi consulta** (preguntas para el médico, elegir qué llevar con «Marcar lo de los últimos 3 meses» y **Compartir PDF** o texto con el menú de compartir del iPhone), por cuaderno. **Guardar en I+D** está también en cada estudio de **Estudios** y debajo de cada respuesta de la IA. Se guarda cifrado en el servidor, en el mismo formato que el cuaderno de Windows. En **Preguntar**, la casilla **Tener en cuenta mis datos del cuaderno** envía a la IA un resumen de lo apuntado (lo más reciente).
+- **Cuaderno:** resultados con gráfica (calprotectina, ferritina…), **diario** de cada día (dolor, deposiciones, sangre, cansancio y ánimo, con gráficas), **medicación** (con horas de toma y avisos), informes con foto o PDF, línea de tiempo (síntomas, citas, tratamiento, notas), **I+D** (fichas de investigación, las mismas que en Windows) y **Mi consulta** (preguntas para el médico, elegir qué llevar con «Marcar lo de los últimos 3 meses» y **Compartir PDF** o texto con el menú de compartir del iPhone), por cuaderno. **Guardar en I+D** está también en cada estudio de **Estudios** y debajo de cada respuesta de la IA. Se guarda cifrado en el servidor, en el mismo formato que el cuaderno de Windows. En **Preguntar**, la casilla **Tener en cuenta mis datos del cuaderno** envía a la IA un resumen de lo apuntado (lo más reciente).
 
 En el teléfono no hay que configurar nada: ni clave ni ajustes.
 
@@ -26,6 +26,14 @@ tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (co
 - Usa los mismos ajustes que la app de Windows: modelo `deepseek/deepseek-v4.1-flash-1017`, el proveedor más barato (`provider.sort = price`), razonamiento corto, 4.000 tokens de salida y el mismo contexto por cuaderno.
 - Admite como mucho 60 llamadas a la IA por hora (`EII_MAX_POR_HORA`), para que un fallo no dispare el gasto. Si la clave deja de valer o se acaba el saldo, la app dice «Consulta con el administrador».
 - Conviene que la clave sea **solo para esta app** y tenga un límite de gasto en OpenRouter.
+
+## Recordatorios
+
+En **Cuaderno → Medicación → Activar avisos** el iPhone se suscribe a notificaciones (hace falta abrir la app desde su
+icono de la pantalla de inicio e iOS 16.4 o posterior). El servidor (`avisos.py`) revisa cada medio minuto y manda,
+una sola vez cada uno: la hora de cada toma de los medicamentos con «Avisarme», y las citas de la línea de tiempo la
+víspera a las 19:00 y el mismo día a las 9:00 (hora de Madrid). Las notificaciones van cifradas (Web Push, RFC 8291 y
+8292) por el servicio de Apple; las claves VAPID y las suscripciones están en `/var/lib/eii-chron-web`.
 
 ## El cuaderno en el servidor
 

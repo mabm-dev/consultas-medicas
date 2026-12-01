@@ -119,7 +119,34 @@ function elementosConsulta() {
     ...[...c.Reports].sort(porFecha).map((r) => ({ grupo: "Informes", titulo: `${fecha(r.Date)} · ${r.Title} · ${r.Kind}`, detalle: r.Laboratory || "", dia: r.Date })),
     ...[...c.Timeline].sort(porFecha).map((e) => ({ grupo: "Síntomas, citas y cambios", titulo: `${fecha(e.Date)} · ${e.Kind} · ${e.Title}`, detalle: e.Notes || "", dia: e.Date })),
     ...c.Topics.filter((t) => (t.Findings || "").trim()).map((t) => ({ grupo: "Lo que he leído", titulo: t.Title, detalle: hallazgoParaConsulta(t), dia: t.ReviewedOn })),
+    ...(c.Medications || []).filter((m) => activoHoy(m)).map((m) => ({ grupo: "Medicación actual", titulo: [m.Name, m.Dose].filter(Boolean).join(" · "),
+      detalle: [m.Schedule, m.Start ? `desde ${fecha(m.Start)}` : ""].filter(Boolean).join(" · "), dia: hoy() })),
+    ...resumenDiario(c.Daily || []),
   ];
+}
+
+/** El diario de las últimas 4 semanas en una línea para el resumen de la consulta. */
+function resumenDiario(dias) {
+  const desde = new Date(); desde.setDate(desde.getDate() - 28);
+  const limite = desde.toLocaleDateString("sv");
+  const recientes = dias.filter((d) => d.Date >= limite);
+  if (!recientes.length) return [];
+  const media = (clave) => {
+    const v = recientes.map((d) => d[clave]).filter((x) => x !== null && x !== undefined);
+    return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toLocaleString("es-ES", { maximumFractionDigits: 1 }) : null;
+  };
+  const maximo = (clave) => {
+    const v = recientes.map((d) => d[clave]).filter((x) => x !== null && x !== undefined);
+    return v.length ? Math.max(...v) : null;
+  };
+  const partes = [media("Pain") !== null ? `dolor medio ${media("Pain")}/10 (máximo ${maximo("Pain")})` : "",
+    media("Stools") !== null ? `${media("Stools")} deposiciones al día de media (máximo ${maximo("Stools")})` : "",
+    `${recientes.filter((d) => d.Blood === true).length} días con sangre`,
+    media("Fatigue") !== null ? `cansancio medio ${media("Fatigue")}/10` : "",
+    media("Mood") !== null ? `ánimo medio ${media("Mood")}/10` : ""].filter(Boolean);
+  const notas = recientes.filter((d) => d.Notes).slice(-5).map((d) => `${fecha(d.Date)}: ${d.Notes}`);
+  return [{ grupo: "Diario de síntomas", titulo: `Últimas 4 semanas · ${recientes.length} días apuntados`,
+    detalle: partes.join(" · ") + (notas.length ? "\n" + notas.join("\n") : ""), dia: hoy() }];
 }
 
 function pintarConsulta(zona) {

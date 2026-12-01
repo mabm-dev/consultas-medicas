@@ -27,6 +27,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import avisos
 import cuaderno
 import pdf
 
@@ -100,7 +101,8 @@ TIPOS = [
 ESTATICOS = Path(__file__).resolve().parent / "static"
 
 _almacen = None
-_almacen_cerrojo = threading.Lock()
+# Reentrante: servicio_avisos() lo toma y dentro llama a almacen(), que lo vuelve a tomar.
+_almacen_cerrojo = threading.RLock()
 
 
 def almacen() -> "cuaderno.Almacen":
@@ -112,6 +114,34 @@ def almacen() -> "cuaderno.Almacen":
                                          sin_cifrar=os.environ.get("EII_SIN_CIFRAR") == "1")
             _almacen = cuaderno.Almacen(Path(os.environ.get("EII_DATOS", "/var/lib/eii-chron-web")), cifrador)
         return _almacen
+
+
+_avisos = None
+
+
+def servicio_avisos() -> "avisos.Avisos":
+    """Los recordatorios: comparten carpeta con el cuaderno. Se crean al usarlos por primera vez."""
+    global _avisos
+    with _almacen_cerrojo:
+        if _avisos is None:
+            datos = almacen()
+            _avisos = avisos.Avisos(datos.raiz, datos, os.environ.get("EII_URL_PUBLICA", "https://eii-salud.tail461237.ts.net"))
+        return _avisos
+
+
+def api_avisos(ruta: str, datos: dict) -> dict:
+    try:
+        servicio = servicio_avisos()
+        if ruta == "/api/avisos/suscribir":
+            servicio.suscribir(datos.get("suscripcion"))
+            return {"ok": True}
+        if ruta == "/api/avisos/baja":
+            servicio.baja(str(datos.get("endpoint", "")))
+            return {"ok": True}
+        entregados = servicio.enviar("✅ Avisos activados", "Así te llegarán los recordatorios de la medicación y de las citas.", "prueba")
+        return {"entregados": entregados}
+    except cuaderno.ErrorCuaderno as error:
+        raise ErrorVisible(error.texto, error.estado) from None
 
 
 DATOS_IA = ("\n\nDatos del cuaderno de la persona que pregunta (los ha apuntado ella; tenlos en cuenta solo si vienen al "
@@ -502,6 +532,12 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_GET(self):
         ruta = urllib.parse.urlsplit(self.path).path
+        if ruta == "/api/avisos/clave":
+            try:
+                self.responder_json(200, {"clave": servicio_avisos().clave_publica})
+            except Exception:  # noqa: BLE001
+                self.responder_json(503, {"error": "Los avisos no están disponibles en el servidor."})
+            return
         if ruta in ("/api/cuaderno", "/api/documento"):
             self.cuaderno_get(ruta)
             return
@@ -573,7 +609,10 @@ class Manejador(BaseHTTPRequestHandler):
             self.subir_documento()
             return
         accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
-                  "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno, "/api/consulta-pdf": api_consulta_pdf}.get(ruta)
+                  "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno, "/api/consulta-pdf": api_consulta_pdf,
+                  "/api/avisos/suscribir": lambda d: api_avisos("/api/avisos/suscribir", d),
+                  "/api/avisos/baja": lambda d: api_avisos("/api/avisos/baja", d),
+                  "/api/avisos/prueba": lambda d: api_avisos("/api/avisos/prueba", d)}.get(ruta)
         if accion is None:
             self.responder_json(404, {"error": "No existe."})
             return
@@ -641,6 +680,11 @@ def main():
     if not os.environ.get("OPENROUTER_API_KEY", "").strip():
         sys.stderr.write("Aviso: falta OPENROUTER_API_KEY; la app dirá que consulte con el administrador.\n")
     servidor = ThreadingHTTPServer((anfitrion, puerto), Manejador)
+    if os.environ.get("EII_SIN_AVISOS") != "1":
+        try:
+            servicio_avisos().arrancar()
+        except Exception as error:  # noqa: BLE001 - sin avisos, el resto funciona
+            sys.stderr.write(f"Aviso: los recordatorios no se pudieron arrancar: {error}\n")
     sys.stderr.write(f"EII-Chron web en http://{anfitrion}:{puerto}\n")
     servidor.serve_forever()
 

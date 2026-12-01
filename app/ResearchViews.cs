@@ -247,6 +247,29 @@ internal sealed partial class MainWindow
         return Card(search);
     }
 
+    /// <summary>El diario de las últimas 4 semanas en un elemento del resumen (como en el iPhone).</summary>
+    internal static ConsultationItem? DailySummary(IEnumerable<DailyEntry> entries, DateOnly today)
+    {
+        var recent = entries.Where(d => d.Date > today.AddDays(-29) && d.Date <= today).ToArray();
+        if (recent.Length == 0) return null;
+        string? Average(Func<DailyEntry, int?> value)
+        {
+            var values = recent.Select(value).OfType<int>().ToArray();
+            return values.Length == 0 ? null : (values.Average()).ToString("0.#", Spanish);
+        }
+        int? Max(Func<DailyEntry, int?> value) => recent.Select(value).OfType<int>().DefaultIfEmpty().Max() is var m && recent.Any(d => value(d) is not null) ? m : null;
+        var parts = new List<string>();
+        if (Average(d => d.Pain) is { } pain) parts.Add($"dolor medio {pain}/10 (máximo {Max(d => d.Pain)})");
+        if (Average(d => d.Stools) is { } stools) parts.Add($"{stools} deposiciones al día de media (máximo {Max(d => d.Stools)})");
+        parts.Add($"{recent.Count(d => d.Blood == true)} días con sangre");
+        if (Average(d => d.Fatigue) is { } fatigue) parts.Add($"cansancio medio {fatigue}/10");
+        if (Average(d => d.Mood) is { } mood) parts.Add($"ánimo medio {mood}/10");
+        var notes = recent.Where(d => !string.IsNullOrWhiteSpace(d.Notes)).OrderBy(d => d.Date).TakeLast(5)
+            .Select(d => $"{Format(d.Date)}: {d.Notes}");
+        return new ConsultationItem("Diario de síntomas", $"Últimas 4 semanas · {recent.Length} días apuntados",
+            string.Join("\n", new[] { string.Join(" · ", parts) }.Concat(notes)));
+    }
+
     /// <summary>Lo guardado de una lectura, en texto llano para el resumen de consulta (sin marcas de formato y acotado).</summary>
     internal static string ConsultationFindings(Topic topic)
     {
@@ -407,7 +430,13 @@ internal sealed partial class MainWindow
         .Concat(Current.Timeline.OrderByDescending(e => e.Date)
             .Select(e => (Item: new ConsultationItem("Síntomas, citas y cambios", $"{Format(e.Date)} · {e.Kind} · {e.Title}", e.Notes), Date: (DateOnly?)e.Date)))
         .Concat(Current.Topics.Where(t => t.Findings.Trim().Length > 0)
-            .Select(t => (Item: new ConsultationItem("Lo que he leído", t.Title, ConsultationFindings(t)), Date: t.ReviewedOn))).ToArray();
+            .Select(t => (Item: new ConsultationItem("Lo que he leído", t.Title, ConsultationFindings(t)), Date: t.ReviewedOn)))
+        .Concat((Current.Medications ?? []).Where(m => m.ActiveOn(DateOnly.FromDateTime(DateTime.Today)))
+            .Select(m => (Item: new ConsultationItem("Medicación actual", string.Join(" · ", new[] { m.Name, m.Dose }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                string.Join(" · ", new[] { m.Schedule, m.Start is DateOnly start ? $"desde {Format(start)}" : null }.Where(x => !string.IsNullOrWhiteSpace(x)))),
+                Date: (DateOnly?)DateOnly.FromDateTime(DateTime.Today))))
+        .Concat(DailySummary(Current.Daily ?? [], DateOnly.FromDateTime(DateTime.Today)) is { } diary
+            ? [(Item: diary, Date: (DateOnly?)DateOnly.FromDateTime(DateTime.Today))] : []).ToArray();
         var choices = new List<(ConsultationItem Item, DateOnly? Date, CheckBox Box)>();
         if (!demo && items.Length > 0)
         {

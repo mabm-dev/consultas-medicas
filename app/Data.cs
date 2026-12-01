@@ -17,6 +17,14 @@ public sealed record Report(Guid Id, DateOnly Date, string Title, string Kind, s
 public sealed record Topic(Guid Id, string Title, string Status, string Question, string Findings, string Source,
     DateOnly? ReviewedOn = null, string? Population = null, string? OpenQuestions = null, string[]? AdvanceLinks = null);
 public sealed record TimelineEntry(Guid Id, DateOnly Date, string Kind, string Title, string Notes);
+/// <summary>Un día del diario de síntomas (se apunta en el iPhone): escalas de 0 a 10 y deposiciones.</summary>
+public sealed record DailyEntry(Guid Id, DateOnly Date, int? Pain, int? Stools, bool? Blood, int? Fatigue, int? Mood, string? Notes);
+/// <summary>Un medicamento (se apunta en el iPhone), con las horas de aviso.</summary>
+public sealed record Medication(Guid Id, string Name, string? Dose, string? Schedule, string[]? Times, DateOnly? Start, DateOnly? End,
+    bool Remind, string? Notes)
+{
+    internal bool ActiveOn(DateOnly day) => (Start is not DateOnly start || start <= day) && (End is not DateOnly end || end >= day);
+}
 public sealed record Advance(string Date, string Type, string Title, string Summary, string Limit, string Link);
 
 public sealed class Journal
@@ -26,6 +34,9 @@ public sealed class Journal
     public List<Topic> Topics { get; init; } = [];
     public List<TimelineEntry> Timeline { get; init; } = [];
     public string Consultation { get; set; } = "";
+    // Diario y medicación: los gestiona la app del iPhone. Windows los conserva al guardar y los usa en Mi consulta.
+    public List<DailyEntry> Daily { get; init; } = [];
+    public List<Medication> Medications { get; init; } = [];
 }
 
 internal interface IJournalProtection

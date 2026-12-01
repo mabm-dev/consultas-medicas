@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>EII-Chron</AssemblyName>
     <RootNamespace>Chron</RootNamespace>
-    <Version>1.12.0</Version>
+    <Version>1.13.0</Version>
     <DebugType>embedded</DebugType>
     <DefaultItemExcludes>$(DefaultItemExcludes);work/**;outputs/**;web/**</DefaultItemExcludes>
   </PropertyGroup>

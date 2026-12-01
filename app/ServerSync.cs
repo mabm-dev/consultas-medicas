@@ -50,7 +50,8 @@ internal sealed class NotebookServer(HttpClient http, string server)
         return (envelope.version, new Journal
         {
             Readings = journal.Readings ?? [], Reports = journal.Reports ?? [], Topics = journal.Topics ?? [],
-            Timeline = journal.Timeline ?? [], Consultation = journal.Consultation ?? ""
+            Timeline = journal.Timeline ?? [], Consultation = journal.Consultation ?? "",
+            Daily = journal.Daily ?? [], Medications = journal.Medications ?? []
         });
     }
 
@@ -125,6 +126,7 @@ internal sealed class NotebookSync(NotebookServer server, JournalStore store, st
 
     internal static bool IsEmpty(Journal journal) => journal.Readings.Count == 0 && journal.Reports.Count == 0 &&
         journal.Timeline.Count == 0 && string.IsNullOrWhiteSpace(journal.Consultation) &&
+        (journal.Daily?.Count ?? 0) == 0 && (journal.Medications?.Count ?? 0) == 0 &&
         // Las fichas de I+D de ejemplo que crea un cuaderno nuevo no cuentan como datos.
         journal.Topics.All(topic => ReferenceMaterial.Topics().Any(sample => sample.Title == topic.Title));
 

@@ -101,7 +101,9 @@ internal sealed partial class JournalStore
             Readings = old.Readings.Select(r => r with { ReportId = r.ReportId is Guid id ? reportIds[id] : null }).ToList(),
             Topics = old.Topics,
             Timeline = old.Timeline,
-            Consultation = old.Consultation
+            Consultation = old.Consultation,
+            Daily = old.Daily ?? [],
+            Medications = old.Medications ?? []
         };
 
         var written = new List<Guid>();

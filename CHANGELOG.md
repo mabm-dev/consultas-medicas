@@ -7,6 +7,18 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.5.0 · 1 de diciembre de 2026
+
+- **Diario** en el iPhone: cada día, dolor, deposiciones, sangre, cansancio y ánimo, con gráficas de los últimos 30 días.
+- **Medicación**: lo que se toma, la dosis y las horas; al empezar o dejar un medicamento se apunta en la línea de tiempo.
+- **Recordatorios** en el iPhone: aviso a la hora de cada toma y de las citas (la víspera a las 19:00 y el mismo día a las 9:00).
+- La IA y **Mi consulta** tienen en cuenta la medicación actual y el diario de las últimas semanas.
+- Si guarda una versión antigua de Windows, el servidor conserva el diario y la medicación.
+
+## Windows 1.13.0 · 1 de diciembre de 2026
+
+- Conserva el diario y la medicación que se apuntan en el iPhone al sincronizar, y los añade a **Mi consulta** (medicación actual y resumen del diario de las últimas 4 semanas).
+
 ## Web 1.4.0 · 1 de diciembre de 2026
 
 - **I+D** en el iPhone: ver, crear, editar y borrar fichas (las mismas que en Windows), y **Guardar en I+D** desde Estudios y desde cada respuesta de la IA.

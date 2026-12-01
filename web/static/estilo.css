@@ -145,3 +145,20 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
 .acciones a.boton { text-decoration: none; display: inline-flex; align-items: center; }
 .pestanas { grid-template-columns: repeat(3, 1fr); }
+
+/* Diario y medicación */
+.escala { display: grid; gap: 2px; }
+.escala-cabecera { display: flex; justify-content: space-between; align-items: baseline; }
+.escala input[type=range] { width: 100%; height: 36px; accent-color: var(--acento); padding: 0; border: 0; background: none; }
+.extremos { display: flex; justify-content: space-between; font-size: .75rem; color: var(--apagado); }
+.cifra { font-weight: 700; color: var(--acento); min-width: 2ch; text-align: center; }
+.cifra.grande { font-size: 1.4rem; }
+.contador { display: flex; align-items: center; gap: 14px; }
+.contador .boton { min-width: 56px; font-size: 1.4rem; }
+.opcion { min-width: 80px; }
+.opcion.elegida { background: var(--acento); color: #fff; border-color: var(--acento); }
+.horas { display: grid; gap: 6px; margin-bottom: 6px; }
+.fila-hora { display: flex; gap: 6px; align-items: center; }
+.fila-hora input { max-width: 160px; }
+.fila-dia { font: inherit; font-size: .9rem; background: none; border: 0; color: var(--tinta); text-align: left; padding: 8px 0; width: 100%; }
+.medicamento p { margin: 0; }

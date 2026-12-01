@@ -1,8 +1,8 @@
 "use strict";
 // Guarda la app para que se abra aunque falle la red un momento. Primero la red, así siempre llega la última versión.
 // Las preguntas (/api) nunca se guardan.
-const CACHE = "eii-chron-web-6";
-const PIEZAS = ["/", "/estilo.css", "/app.js", "/cuaderno.js", "/consulta.js", "/manifest.webmanifest", "/icono-180.png", "/icono-192.png", "/icono-512.png"];
+const CACHE = "eii-chron-web-7";
+const PIEZAS = ["/", "/estilo.css", "/app.js", "/cuaderno.js", "/consulta.js", "/diario.js", "/manifest.webmanifest", "/icono-180.png", "/icono-192.png", "/icono-512.png"];
 
 self.addEventListener("install", (evento) => {
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PIEZAS)).then(() => self.skipWaiting()));
@@ -24,4 +24,21 @@ self.addEventListener("fetch", (evento) => {
     }
     return respuesta;
   }).catch(() => caches.match(evento.request)));
+});
+
+// Recordatorios: el servidor manda el aviso cifrado y aquí se enseña. Al tocarlo se abre la app.
+self.addEventListener("push", (evento) => {
+  let datos = {};
+  try { datos = evento.data ? evento.data.json() : {}; } catch { datos = { body: evento.data ? evento.data.text() : "" }; }
+  evento.waitUntil(self.registration.showNotification(datos.title || "Consulta de salud", {
+    body: datos.body || "", tag: datos.tag, icon: "/icono-192.png", badge: "/icono-192.png", data: { url: datos.url || "/" },
+  }));
+});
+
+self.addEventListener("notificationclick", (evento) => {
+  evento.notification.close();
+  evento.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ventanas) => {
+    for (const ventana of ventanas) if ("focus" in ventana) return ventana.focus();
+    return self.clients.openWindow(evento.notification.data?.url || "/");
+  }));
 });

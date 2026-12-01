@@ -44,7 +44,9 @@ internal static class VerifySync
         {
             Reports = [report],
             Readings = [new(Guid.NewGuid(), new(2026, 11, 18), "FEV1", 1.85m, "L", "", report.Id, 1, Method: "Espirometría")],
-            Consultation = "Preguntar por el inhalador"
+            Consultation = "Preguntar por el inhalador",
+            Daily = [new(Guid.NewGuid(), new(2026, 11, 30), 4, 3, false, 6, null, "Tos por la noche")],
+            Medications = [new(Guid.NewGuid(), "Tiotropio", "2,5 µg", "dos inhalaciones", ["08:00"], new(2026, 1, 1), null, true, "")]
         };
         a.Save(journalA);
 
@@ -56,7 +58,9 @@ internal static class VerifySync
         var first = Sync(a).PullAsync(journalA, () => { asked++; return true; }, default).GetAwaiter().GetResult();
         var (version, remote) = server.GetAsync(area.Key, default).GetAwaiter().GetResult();
         Check(asked == 1 && first.Adopted is null && version >= 1 && remote.Readings.Single().Value == 1.85m &&
-              remote.Readings[0].Method == "Espirometría" && remote.Reports.Single().Id == report.Id && remote.Consultation == journalA.Consultation,
+              remote.Readings[0].Method == "Espirometría" && remote.Reports.Single().Id == report.Id && remote.Consultation == journalA.Consultation &&
+              remote.Daily.Single() == journalA.Daily[0] && remote.Medications.Single().Times!.SequenceEqual(["08:00"]) &&
+              remote.Medications[0] with { Times = null } == journalA.Medications[0] with { Times = null },
             "the first upload did not reach the server intact");
         Check(server.DownloadAsync(area.Key, report.Id, default).GetAwaiter().GetResult().SequenceEqual(pdf), "the PDF was not uploaded");
 
@@ -119,6 +123,17 @@ internal static class VerifySync
             "document types are detected wrongly");
         Check(NotebookSync.IsEmpty(new Journal { Topics = ReferenceMaterial.Topics() }) && !NotebookSync.IsEmpty(new Journal { Consultation = "x" }),
             "the sample research topics count as data");
+        Check(!NotebookSync.IsEmpty(new Journal { Daily = [new(Guid.NewGuid(), new(2026, 1, 1), 1, null, null, null, null, null)] }),
+            "a diary entry did not count as data");
+        // El resumen del diario para Mi consulta: solo las últimas 4 semanas.
+        var today = new DateOnly(2026, 12, 1);
+        var summary = MainWindow.DailySummary([
+            new(Guid.NewGuid(), today, 6, 5, true, 7, 3, "Mal día"), new(Guid.NewGuid(), today.AddDays(-3), 2, 2, false, 3, 7, null),
+            new(Guid.NewGuid(), today.AddDays(-40), 10, 20, true, 10, 0, "Antiguo")], today);
+        Check(summary is { Kind: "Diario de síntomas" } && summary.Label.Contains("2 días apuntados") &&
+              summary.Detail.Contains("dolor medio 4/10 (máximo 6)") && summary.Detail.Contains("3,5 deposiciones") &&
+              summary.Detail.Contains("1 días con sangre") && summary.Detail.Contains("Mal día") && !summary.Detail.Contains("Antiguo") &&
+              MainWindow.DailySummary([], today) is null, "the diary summary is wrong: " + summary?.Detail);
     }
 
     private static bool ZipHas(string zip, string text)

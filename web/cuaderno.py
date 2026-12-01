@@ -23,7 +23,8 @@ MAX_DOCUMENTO = 35 * 1024 * 1024
 TIPOS_DOCUMENTO = {"image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf"}
 GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-VACIO = {"Readings": [], "Reports": [], "Topics": [], "Timeline": [], "Consultation": ""}
+VACIO = {"Readings": [], "Reports": [], "Topics": [], "Timeline": [], "Consultation": "", "Daily": [], "Medications": []}
+HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class ErrorCuaderno(Exception):
@@ -170,7 +171,63 @@ def validar(cuaderno) -> dict:
     if any(r["TopicId"] is not None and r["TopicId"] not in ids_fichas for r in informes):
         raise ErrorCuaderno("Un informe apunta a una ficha de I+D que no existe.")
     consulta = _texto(cuaderno.get("Consultation", ""), "Consultation", 50000)
-    return {"Readings": resultados, "Reports": informes, "Topics": fichas, "Timeline": linea, "Consultation": consulta}
+    return {"Readings": resultados, "Reports": informes, "Topics": fichas, "Timeline": linea, "Consultation": consulta,
+            "Daily": _diario(cuaderno.get("Daily") or []), "Medications": _medicacion(cuaderno.get("Medications") or [])}
+
+
+def _escala(valor, nombre: str, maximo: int):
+    if valor is None:
+        return None
+    if not isinstance(valor, int) or isinstance(valor, bool) or not 0 <= valor <= maximo:
+        raise ErrorCuaderno(f"El valor «{nombre}» del diario no es válido.")
+    return valor
+
+
+def _diario(entradas) -> list:
+    """Un registro por día: dolor, deposiciones, sangre, cansancio y ánimo (escalas de 0 a 10)."""
+    if not isinstance(entradas, list) or len(entradas) > 20000:
+        raise ErrorCuaderno("El diario no es válido.")
+    limpias, dias = [], set()
+    for d in entradas:
+        if not isinstance(d, dict) or (d.get("Blood") is not None and not isinstance(d.get("Blood"), bool)):
+            raise ErrorCuaderno("Un día del diario no es válido.")
+        dia = {"Id": _guid(d.get("Id")), "Date": _fecha(d.get("Date")), "Pain": _escala(d.get("Pain"), "Pain", 10),
+               "Stools": _escala(d.get("Stools"), "Stools", 50), "Blood": d.get("Blood"),
+               "Fatigue": _escala(d.get("Fatigue"), "Fatigue", 10), "Mood": _escala(d.get("Mood"), "Mood", 10),
+               "Notes": _texto(d.get("Notes") or "", "Notes", 2000)}
+        if dia["Date"] in dias:
+            raise ErrorCuaderno("Hay dos registros del diario el mismo día.")
+        dias.add(dia["Date"])
+        limpias.append(dia)
+    return limpias
+
+
+def _medicacion(lista) -> list:
+    """Lo que toma: nombre, dosis, cómo, horas de aviso, desde y hasta."""
+    if not isinstance(lista, list) or len(lista) > 500:
+        raise ErrorCuaderno("La medicación no es válida.")
+    limpias = []
+    for m in lista:
+        if not isinstance(m, dict):
+            raise ErrorCuaderno("Un medicamento no es válido.")
+        horas = m.get("Times") or []
+        if not isinstance(horas, list) or len(horas) > 8 or not all(isinstance(h, str) and HORA.match(h) for h in horas):
+            raise ErrorCuaderno("Las horas de aviso de un medicamento no son válidas (HH:MM).")
+        if not isinstance(m.get("Remind", False), bool):
+            raise ErrorCuaderno("Un medicamento no es válido.")
+        medicamento = {"Id": _guid(m.get("Id")), "Name": _texto(m.get("Name"), "Name", 200, False),
+                       "Dose": _texto(m.get("Dose") or "", "Dose", 200), "Schedule": _texto(m.get("Schedule") or "", "Schedule", 500),
+                       "Times": sorted(set(horas)), "Start": _fecha(m.get("Start"), "Start", True),
+                       "End": _fecha(m.get("End"), "End", True), "Remind": m.get("Remind", False),
+                       "Notes": _texto(m.get("Notes") or "", "Notes", 2000)}
+        if medicamento["Start"] and medicamento["End"] and medicamento["End"] < medicamento["Start"]:
+            raise ErrorCuaderno(f"«{medicamento['Name']}» termina antes de empezar.")
+        limpias.append(medicamento)
+    return limpias
+
+
+def activa(medicamento: dict, hoy: str) -> bool:
+    return (not medicamento.get("Start") or medicamento["Start"] <= hoy) and (not medicamento.get("End") or medicamento["End"] >= hoy)
 
 
 def documentos_de(cuaderno: dict) -> set[str]:
@@ -215,14 +272,18 @@ class Almacen:
         if not isinstance(version, int) or isinstance(version, bool):
             raise ErrorCuaderno("Falta la versión del cuaderno.")
         limpio = validar(cuaderno)
-        datos = json.dumps({"version": version + 1, "cuaderno": limpio}, ensure_ascii=False).encode("utf-8")
-        if len(datos) > MAX_CUADERNO:
-            raise ErrorCuaderno("El cuaderno es demasiado grande.", 413)
         carpeta = self._carpeta(area)
         with self.cerrojo:
             actual = self.leer(area)
             if actual["version"] != version:
                 raise ErrorCuaderno("El cuaderno ha cambiado desde otro equipo. Se ha vuelto a cargar: repite el cambio.", 409)
+            # Una versión antigua de Windows no conoce el diario ni la medicación y no los manda: se conservan los guardados.
+            for apartado in ("Daily", "Medications"):
+                if isinstance(cuaderno, dict) and apartado not in cuaderno:
+                    limpio[apartado] = actual["cuaderno"].get(apartado, [])
+            datos = json.dumps({"version": version + 1, "cuaderno": limpio}, ensure_ascii=False).encode("utf-8")
+            if len(datos) > MAX_CUADERNO:
+                raise ErrorCuaderno("El cuaderno es demasiado grande.", 413)
             faltan = documentos_de(limpio) - {p.stem for p in (carpeta / "documentos").glob("*.bin")}
             if faltan:
                 raise ErrorCuaderno("Falta subir algún documento del informe. Vuelve a intentarlo.", 409)
@@ -261,9 +322,27 @@ class Almacen:
         return json.loads(cabecera)["tipo"], datos
 
 
-def resumen_para_ia(cuaderno: dict, maximo: int = 8000) -> str:
+def resumen_para_ia(cuaderno: dict, maximo: int = 8000, hoy: str | None = None) -> str:
     """Los datos del cuaderno en texto, para que la IA los tenga en cuenta: lo más reciente primero y acotado."""
+    import datetime
+    hoy = hoy or datetime.date.today().isoformat()
     partes = []
+    medicacion = [m for m in cuaderno.get("Medications", []) if activa(m, hoy)]
+    if medicacion:
+        partes.append("Medicación actual:")
+        for m in medicacion:
+            detalle = " · ".join(x for x in (m.get("Dose"), m.get("Schedule"), f"desde {m['Start']}" if m.get("Start") else "") if x)
+            partes.append(f"- {m['Name']}" + (f" ({detalle})" if detalle else ""))
+    diario = sorted(cuaderno.get("Daily", []), key=lambda d: d["Date"], reverse=True)[:14]
+    if diario:
+        partes.append("Diario de síntomas, últimos días (dolor, cansancio y ánimo de 0 a 10):")
+        for d in diario:
+            datos = [f"dolor {d['Pain']}" if d.get("Pain") is not None else "",
+                     f"{d['Stools']} deposiciones" if d.get("Stools") is not None else "",
+                     ("con sangre" if d["Blood"] else "sin sangre") if d.get("Blood") is not None else "",
+                     f"cansancio {d['Fatigue']}" if d.get("Fatigue") is not None else "",
+                     f"ánimo {d['Mood']}" if d.get("Mood") is not None else "", d.get("Notes", "")[:200]]
+            partes.append(f"- {d['Date']}: " + ", ".join(x for x in datos if x))
     resultados = sorted(cuaderno.get("Readings", []), key=lambda r: r["Date"], reverse=True)[:60]
     if resultados:
         partes.append("Resultados (más recientes primero):")

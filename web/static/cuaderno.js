@@ -12,7 +12,7 @@ const TIPOS_ANOTACION = ["Síntomas", "Cita", "Tratamiento", "Nota"];
 const LADO_FOTO = 2400;
 
 let datosCuaderno = null; // { area, version, cuaderno }
-const PARTES = [["sub-resultados", "resultados"], ["sub-informes", "informes"], ["sub-linea", "linea"], ["sub-idi", "idi"], ["sub-consulta", "consulta"]];
+const PARTES = [["sub-resultados", "resultados"], ["sub-diario", "diario"], ["sub-medicacion", "medicacion"], ["sub-informes", "informes"], ["sub-linea", "linea"], ["sub-idi", "idi"], ["sub-consulta", "consulta"]];
 let parte = "resultados";
 let guardando = false;
 
@@ -61,7 +61,7 @@ async function cargarCuaderno() {
     const datos = await respuesta.json();
     if (!respuesta.ok) throw new Error(datos.error || "No se pudo cargar el cuaderno.");
     if (estado.area !== area) return;
-    datosCuaderno = { area, version: datos.version, cuaderno: datos.cuaderno };
+    datosCuaderno = { area, version: datos.version, cuaderno: { Daily: [], Medications: [], ...datos.cuaderno } };
     avisar("");
   } catch (error) {
     datosCuaderno = null;
@@ -142,6 +142,8 @@ function pintarCuaderno() {
   if (parte === "resultados") pintarResultados(zona);
   else if (parte === "informes") pintarInformes(zona);
   else if (parte === "idi") pintarIdi(zona);
+  else if (parte === "diario") pintarDiario(zona);
+  else if (parte === "medicacion") pintarMedicacion(zona);
   else if (parte === "consulta") pintarConsulta(zona);
   else pintarLinea(zona);
 }
@@ -363,5 +365,5 @@ window.abrirCuaderno = () => {
 
 document.addEventListener("DOMContentLoaded", () => {
   for (const [id, nombre] of PARTES)
-    $(id).addEventListener("click", () => { parte = nombre; fichaEditando = null; avisar(""); pintarCuaderno(); });
+    $(id).addEventListener("click", () => { parte = nombre; fichaEditando = null; medicamentoEditando = null; diaDiario = null; avisar(""); pintarCuaderno(); });
 });

@@ -47,6 +47,8 @@ y **EII-Chron** se comparten con la app del iPhone a través de ese servidor, do
   cambió también en el servidor, se usa el del servidor y lo de este equipo queda en un ZIP en
   `%LOCALAPPDATA%\EII-Chron\copias-antes-de-sincronizar`, que se recupera con **Restaurar copia**.
 - La primera vez, si el servidor no tiene datos de ese cuaderno y el equipo sí, la app pregunta antes de subirlos.
+- El **diario de síntomas** y la **medicación** se apuntan en el iPhone. Windows los conserva al sincronizar y los
+  incluye en **Mi consulta** (la medicación actual y un resumen del diario de las últimas 4 semanas).
 - **Restaurar copia** sube lo restaurado al servidor. Los cuadernos propios (creados con **Añadir enfermedad**) y las
   conversaciones con la IA siguen solo en el equipo.
 

@@ -21,6 +21,7 @@ install -m 644 "$ORIGEN/servidor.py" /opt/eii-chron-web/servidor.py
 install -m 644 "$ORIGEN/aviso.py" /opt/eii-chron-web/aviso.py
 install -m 644 "$ORIGEN/cuaderno.py" /opt/eii-chron-web/cuaderno.py
 install -m 644 "$ORIGEN/pdf.py" /opt/eii-chron-web/pdf.py
+install -m 644 "$ORIGEN/avisos.py" /opt/eii-chron-web/avisos.py
 rm -f /opt/eii-chron-web/static/*
 install -m 644 "$ORIGEN"/static/* /opt/eii-chron-web/static/
 
