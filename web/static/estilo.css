@@ -57,7 +57,10 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--acento); ou
 .boton:disabled { opacity: .45; }
 .boton.pequeno { font-size: 17px; min-height: 42px; padding: 8px 12px; }
 
-.barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.barra { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.contexto { font-size: .8rem; color: var(--apagado); margin-left: auto; }
+.contexto.lleno { color: #8A3B12; font-weight: 600; }
+.aviso-lleno { background: #FBEBDD; border: 1px solid #E8C4A6; color: #6B2E0E; border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; font-size: .9rem; }
 
 .anteriores { display: grid; gap: 8px; margin-bottom: 14px; }
 .anteriores button { text-align: left; font: inherit; font-size: 17px; background: var(--superficie); color: var(--tinta);

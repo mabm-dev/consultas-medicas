@@ -7,6 +7,11 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.2.0 · 1 de diciembre de 2026
+
+- **Contexto %** en cada conversación, como en Windows, con aviso al 90 % y al llenarse.
+- **Escuchar** más fiable en el iPhone: lee frase a frase y avisa de que el modo silencio deja la lectura muda.
+
 ## Windows 1.11.0 · 1 de diciembre de 2026
 
 - Si el equipo no tiene clave propia de OpenRouter, la consulta a la IA va por el servidor propio `eii-salud` (Tailscale): la clave y el límite de gasto están en un solo sitio. Si no conecta, la app pide comprobar Tailscale.

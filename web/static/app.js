@@ -123,7 +123,7 @@ function mensaje(clase, quien, contenido) {
 }
 
 function pintar() {
-  if (leyendo && "speechSynthesis" in window) { speechSynthesis.cancel(); leyendo = null; }
+  if (leyendo) pararLectura();
   const conversacion = actual();
   const zona = $("conversacion");
   zona.replaceChildren();
@@ -157,6 +157,7 @@ function pintar() {
   const esperando = Boolean(enCurso);
   $("enviar").disabled = esperando;
   $("nueva").disabled = esperando;
+  pintarContexto(conversacion);
   $("pregunta").disabled = esperando && enCurso.id === conversacion.id;
   pintarAnteriores();
 }
@@ -179,25 +180,46 @@ function vozEspanola() {
   return voces.find((v) => v.lang === "es-ES") || voces.find((v) => v.lang?.startsWith("es")) || null;
 }
 
+function pararLectura() {
+  if (leyendo) leyendo.textContent = "Escuchar";
+  leyendo = null;
+  // En Safari, cancelar cuando no se lee nada puede dejar mudo el siguiente «speak»: solo si hace falta.
+  if ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+}
+
 function escuchar(boton, turno) {
   if (!("speechSynthesis" in window)) return mostrarEstado("Este teléfono no puede leer en voz alta.", true);
   const eraEste = leyendo === boton;
-  speechSynthesis.cancel();
-  if (leyendo) leyendo.textContent = "Escuchar";
-  leyendo = null;
+  pararLectura();
   if (eraEste) return; // segundo toque: parar
-  // Por frases cortas: Safari corta las lecturas muy largas.
-  const frases = textoLlano(turno.respuesta).replace(/^• /gm, "").match(/[^.!?\n]+[.!?]*/g) || [];
+  // Por frases cortas, una detrás de otra: Safari corta las lecturas largas y a veces pierde las que van en cola.
+  const frases = (textoLlano(turno.respuesta).replace(/^• /gm, "").match(/[^.!?\n]+[.!?]*/g) || [])
+    .map((f) => f.trim()).filter(Boolean);
+  if (frases.length === 0) return;
   const voz = vozEspanola();
-  frases.forEach((frase, i) => {
-    const parte = new SpeechSynthesisUtterance(frase.trim());
-    parte.lang = "es-ES";
-    if (voz) parte.voice = voz;
-    if (i === frases.length - 1) parte.onend = () => { if (leyendo === boton) { boton.textContent = "Escuchar"; leyendo = null; } };
-    speechSynthesis.speak(parte);
-  });
+  let empezo = false;
   leyendo = boton;
   boton.textContent = "Parar";
+  const decir = (i) => {
+    if (leyendo !== boton) return;
+    if (i >= frases.length) { pararLectura(); return; }
+    const parte = new SpeechSynthesisUtterance(frases[i]);
+    parte.lang = "es-ES";
+    if (voz) parte.voice = voz;
+    parte.onstart = () => { empezo = true; };
+    parte.onend = () => decir(i + 1);
+    parte.onerror = (e) => {
+      if (e.error === "canceled" || e.error === "interrupted") return;
+      pararLectura();
+      mostrarEstado("No se pudo leer en voz alta. Si el iPhone está en silencio, quítalo y vuelve a probar.", true);
+    };
+    speechSynthesis.speak(parte); // la primera, dentro del toque: iOS lo exige
+  };
+  decir(0);
+  setTimeout(() => {
+    if (leyendo === boton && !empezo)
+      mostrarEstado("Si no oyes nada, quita el modo silencio del iPhone y sube el volumen.");
+  }, 2500);
 }
 
 async function enviarRespuesta(turno) {
@@ -246,6 +268,30 @@ function cambiarLetra(paso) {
   estado.letra = (estado.letra ?? 1) + paso;
   aplicarLetra();
   guardar();
+}
+
+const PRESUPUESTO = 24000;
+
+function bytes(texto) { return new TextEncoder().encode(texto || "").length; }
+
+/** Cuánto ocupa la conversación respecto a lo que la IA puede ver, como el «Contexto %» de Windows. */
+function porcentajeContexto(conversacion) {
+  const total = conversacion.turnos.reduce((suma, t) => suma + bytes(t.pregunta) + (t.respuesta ? bytes(t.respuesta) + 24 : 0), 0);
+  return Math.min(100, Math.round(total * 100 / PRESUPUESTO));
+}
+
+function pintarContexto(conversacion) {
+  const etiqueta = $("contexto");
+  const porcentaje = porcentajeContexto(conversacion);
+  etiqueta.textContent = `Contexto ${porcentaje} %`;
+  etiqueta.classList.toggle("lleno", porcentaje >= 90);
+  etiqueta.title = porcentaje >= 100
+    ? "La conversación está llena: la IA ya no ve las primeras preguntas. Empieza una nueva."
+    : "Lo que ocupa esta conversación de lo que la IA puede tener en cuenta.";
+  $("aviso-lleno").hidden = porcentaje < 90;
+  $("aviso-lleno").textContent = porcentaje >= 100
+    ? "Esta conversación está llena: la IA ya no tiene en cuenta las primeras preguntas. Pulsa «Nueva conversación»."
+    : "Esta conversación está casi llena. Para un tema nuevo, pulsa «Nueva conversación».";
 }
 
 function pintarAnteriores() {
