@@ -2,7 +2,7 @@
 
 Cuadernos personales de Hipoacusia, EPOC y EII-Chron para Windows 10 (versión 2004 o posterior) y Windows 11, en equipos x64.
 
-El [proyecto para iPhone](ios/README.md) comparte las reglas del cuaderno y se compila por separado. En iPhone puedes añadir PDF descargados, fotos y fragmentos de internet.
+En el iPhone, la consulta a la IA y la búsqueda de estudios funcionan como app web de pantalla de inicio, con un atajo de voz: está en la carpeta `web/` del repositorio.
 
 ## Empezar
 

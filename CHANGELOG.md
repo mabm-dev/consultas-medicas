@@ -7,6 +7,10 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Repositorio · 1 de diciembre de 2026
+
+- Se retira el proyecto nativo de iPhone (`app/ios`). En el iPhone se usa la app web de `web/` con su atajo de voz. La última versión nativa (iPhone 1.1.0) sigue en el historial de git.
+
 ## Web 1.0.0 · 1 de diciembre de 2026
 
 - Consulta a la IA para el iPhone como app web de pantalla de inicio: chat por cuaderno (EII-Chron, EPOC, Hipoacusia) con respuestas con formato y conversaciones guardadas en el teléfono.

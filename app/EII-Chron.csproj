@@ -9,7 +9,7 @@
     <RootNamespace>Chron</RootNamespace>
     <Version>1.10.0</Version>
     <DebugType>embedded</DebugType>
-    <DefaultItemExcludes>$(DefaultItemExcludes);ios/**;work/**;outputs/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);work/**;outputs/**;web/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Tesseract" Version="5.2.0" />

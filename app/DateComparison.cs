@@ -1,7 +1,5 @@
-#if !MOBILE
 using System.Windows;
 using System.Windows.Controls;
-#endif
 
 namespace Chron;
 
@@ -25,7 +23,6 @@ internal static class DateComparison
     }
 }
 
-#if !MOBILE
 internal sealed partial class MainWindow
 {
     private void ShowDateComparison(StackPanel panel)
@@ -99,4 +96,3 @@ internal sealed partial class MainWindow
         return column;
     }
 }
-#endif

@@ -7,7 +7,6 @@ Guía en español para personas con enfermedad de Crohn y quienes las acompañan
 La aplicación organiza informes, resultados y notas en cuadernos separados. El código y las instrucciones de compilación están en [app/](app/README.md). Las descargas y el historial de cambios se publican en [versiones de GitHub](https://github.com/mabm-dev/vivir-con-crohn/releases) y en el [registro de cambios](CHANGELOG.md).
 
 - **Windows** tiene un ejecutable con comparativas, OCR, consultas a la IA y copias locales.
-- **iPhone** tiene un proyecto nativo para PDF, fotos y textos guardados desde el teléfono. El paquete instalable requiere la compilación y firma de Apple.
 - **Consulta a la IA en el iPhone:** una app web que se añade a la pantalla de inicio, con chat por cuaderno y búsqueda de estudios en español. La clave de la IA se queda en un servidor propio, dentro de Tailscale. Está en [web/](web/README.md).
 
 Los informes, las conversaciones y las claves se guardan en el equipo que usa la aplicación.

@@ -34,21 +34,15 @@ internal interface IJournalProtection
     byte[] Unprotect(byte[] bytes);
 }
 
-#if !MOBILE
 internal sealed class WindowsJournalProtection : IJournalProtection
 {
     public byte[] Protect(byte[] bytes) => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
     public byte[] Unprotect(byte[] bytes) => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
 }
-#endif
 
 internal sealed partial class JournalStore(string directory, HealthArea? area = null, IJournalProtection? protection = null)
 {
-#if MOBILE
-    private readonly IJournalProtection protector = protection ?? throw new ArgumentNullException(nameof(protection));
-#else
     private readonly IJournalProtection protector = protection ?? new WindowsJournalProtection();
-#endif
     internal HealthArea Area => area ?? HealthArea.Crohn;
     internal JournalStore ForArea(HealthArea workspace) => workspace.Key == Area.Key
         ? this
