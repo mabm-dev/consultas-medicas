@@ -128,6 +128,11 @@ limite = Limite(MAX_POR_HORA)
 
 
 def contexto(area: str) -> str:
+    if area == "todos":
+        # El atajo de voz no pregunta el cuaderno: la IA lo deduce de la pregunta.
+        return (INSTRUCCIONES + "\nQuien pregunta sigue tres cuadernos de salud. Deduce por la pregunta de cuál se trata y "
+                "responde en ese contexto; si no queda claro, responde en general y pregunta a cuál se refiere.\n" +
+                "\n".join(c["contexto"] for c in CUADERNOS.values()))
     cuaderno = CUADERNOS.get(area) or CUADERNOS["eii-chron"]
     return INSTRUCCIONES + "\n" + cuaderno["contexto"] + OTRA_ENFERMEDAD
 
@@ -331,7 +336,8 @@ def api_rapida(datos: dict) -> str:
         raise ErrorVisible("No he entendido la pregunta. Vuelve a intentarlo.", 400)
     if len(pregunta) > 2000:
         raise ErrorVisible("La pregunta es demasiado larga para el atajo. Usa la app.", 400)
-    area = ALIAS.get(str(datos.get("area") or "").strip().lower(), "eii-chron")
+    # Sin cuaderno (o con uno desconocido) vale para todos: la IA deduce de cuál se trata.
+    area = ALIAS.get(str(datos.get("area") or "").strip().lower(), "todos")
     return texto_llano(preguntar_ia([{"role": "user", "content": pregunta.strip()}], area, breve=True))
 
 

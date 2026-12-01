@@ -205,8 +205,15 @@ class PruebasServidor(unittest.TestCase):
         self.assertIn("120 palabras", enviado[0]["content"])
         self.assertIn("EPOC", enviado[0]["content"])
         self.assertEqual(enviado[1:], [{"role": "user", "content": "¿Qué es la calprotectina?"}])
-        self.pedir("/api/rapida", {"pregunta": "Hola"})
-        self.assertIn("enfermedad de Crohn", Simulado.recibidas[-1][1]["messages"][0]["content"])
+        self.pedir("/api/rapida", {"pregunta": "¿Qué es un audífono?"})
+        sistema = Simulado.recibidas[-1][1]["messages"][0]["content"]
+        for cuaderno in ("enfermedad de Crohn", "EPOC", "Hipoacusia", "Deduce por la pregunta", "120 palabras"):
+            self.assertIn(cuaderno, sistema)
+        self.assertNotIn("sugiere usar el cuaderno", sistema)
+        self.pedir("/api/rapida", {"pregunta": "Hola", "area": "Hipoacusia"})
+        self.assertNotIn("EPOC", Simulado.recibidas[-1][1]["messages"][0]["content"])
+        self.pedir("/api/preguntar", {"area": "todos", "mensajes": [{"rol": "user", "texto": "Hola"}]})
+        self.assertNotIn("Deduce por la pregunta", Simulado.recibidas[-1][1]["messages"][0]["content"])
         self.preguntar([{"rol": "user", "texto": "Hola"}])
         self.assertNotIn("120 palabras", Simulado.recibidas[-1][1]["messages"][0]["content"])
 

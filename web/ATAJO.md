@@ -18,7 +18,8 @@ Necesitas la dirección del servidor, por ejemplo `https://eii-salud.<tu-red>.ts
    - En la URL escribe `https://eii-salud.<tu-red>.ts.net/api/rapida`.
    - Pulsa la flecha para ver más opciones: **Método: POST**, **Cuerpo de la solicitud: JSON**.
    - **Añadir nuevo campo → Texto**: clave `pregunta`; en el valor, mantén pulsado y elige la variable **Texto dictado**.
-   - **Añadir nuevo campo → Texto**: clave `area`, valor `eii-chron` (o `epoc`, o `hipoacusia`).
+   - No hace falta indicar el cuaderno: la IA deduce por la pregunta si es del Crohn, de la EPOC o de la audición.
+     Si quieres fijar uno, añade otro campo de texto con clave `area` y valor `eii-chron`, `epoc` o `hipoacusia` (solo uno).
 4. Busca y añade **Mostrar contenido** (en otras versiones, **Mostrar resultado**). Debe mostrar **Contenido de la URL**; si no, tócalo y elige esa variable. Otra opción es **Mostrar alerta**, que enseña la respuesta en una ventana con «OK».
 5. Opcional: si quieres que además lo lea en voz alta, añade antes **Leer texto** (en algunas versiones se llama
    **Hablar texto**) con **Contenido de la URL**.
