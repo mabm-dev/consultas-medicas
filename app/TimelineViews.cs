@@ -139,6 +139,7 @@ internal sealed partial class MainWindow
             Run(async () =>
             {
                 personal = await Task.Run(() => store.RestoreBackup(picker.FileName, personal));
+                await ReplaceOnServer();
                 feedback.Text = "Cuaderno restaurado. Puedes revisarlo en Mis informes o en Línea de tiempo.";
             });
         }), 8);

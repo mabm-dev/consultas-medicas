@@ -317,6 +317,7 @@ internal static class Verify
                 throw new InvalidOperationException("Each notebook needs its own AI brief.");
             VerifyEuropePmc();
             VerifyServerMode();
+            VerifySync.Run();
             if (client.SearchTermsAsync(key, AiSettings.DefaultModel, "cansancio y anemia", HealthArea.Crohn.AiBrief, default)
                     .GetAwaiter().GetResult() != "Crohn disease fatigue anemia" ||
                 !OpenRouterClient.SearchTermsRequest("cansancio").EndsWith("Búsqueda: cansancio") ||

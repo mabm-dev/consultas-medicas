@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Windows 1.12.0 · 1 de diciembre de 2026
+
+- Los cuadernos de Hipoacusia, EPOC y EII-Chron se comparten con el iPhone a través del servidor `eii-salud` cuando el equipo usa ese servidor para la IA: se traen al abrir y se suben al guardar, sin pisar los cambios de otro equipo.
+- Sin conexión se trabaja en el equipo y se sube después; si los dos lados cambiaron, se usa el del servidor y lo del equipo queda en un ZIP de seguridad.
+- La primera vez, la app pregunta antes de subir los datos de un equipo a un cuaderno vacío del servidor.
+
 ## Web 1.3.0 · 1 de diciembre de 2026
 
 - Pestaña **Cuaderno** en el iPhone: resultados con gráfica, informes con foto o PDF y línea de tiempo, por cuaderno.

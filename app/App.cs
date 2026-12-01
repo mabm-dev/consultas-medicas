@@ -10,6 +10,11 @@ internal static class Program
     private static void Main(string[] args)
     {
 #if DEBUG
+        if (args is ["--verify-sync", var url])
+        {
+            VerifySync.Run(url);
+            return;
+        }
         if (args is ["--verify", var preview])
         {
             Verify.Run(preview);

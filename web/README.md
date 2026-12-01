@@ -35,6 +35,10 @@ puede leer:** guarda una copia de ese fichero en un sitio seguro y haz copias de
 programada de Proxmox), que incluyen los datos y la clave. Cada guardado lleva la versión leída: si otro equipo guardó
 antes, se rechaza y la app recarga el cuaderno en vez de pisarlo. Las fotos se reducen en el teléfono a JPEG de 2.400 px.
 
+La app de Windows (1.12.0 o posterior) usa este mismo cuaderno cuando pregunta a la IA por el servidor: se trae al
+abrir y sube al guardar. Las pruebas de esa sincronización contra este servidor: `python demo_local.py` (con
+`EII_PUERTO=8097`) y `EII-Chron.exe --verify-sync http://127.0.0.1:8097` (compilación Debug).
+
 ## Pasarela para la app de Windows
 
 La app de Windows, si el equipo no tiene clave propia, pregunta por `/api/ia`. Acepta el mismo cuerpo que mandaría a

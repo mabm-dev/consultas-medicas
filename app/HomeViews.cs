@@ -49,6 +49,8 @@ internal sealed partial class MainWindow
     {
         activeArea = null;
         demo = false;
+        sync = null;
+        syncStatus = null;
         selectedAdvanceTopic = null;
         if (aiSidebar is not null) frame.Children.Remove(aiSidebar);
         RefreshAreaNavigation();
@@ -157,6 +159,9 @@ internal sealed partial class MainWindow
             sidebar.Visibility = Visibility.Visible;
             workspaceShell.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
             content.MaxWidth = double.PositiveInfinity;
+            Navigate("Vista general");
+            _ = StartSync(area);
+            return;
         }
         Navigate("Vista general");
     }

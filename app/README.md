@@ -35,6 +35,21 @@ La exportación ZIP del cuaderno contiene el historial clínico y de investigaci
 
 La app usa el visor de PDF de Windows y Tesseract para el reconocimiento local en español. También puedes transcribir cualquier resultado a mano. El equipo sanitario interpreta el significado clínico de los resultados.
 
+## Cuaderno compartido con el iPhone
+
+Cuando el equipo pregunta a la IA por el servidor `eii-salud` (no tiene clave propia), los cuadernos de **Hipoacusia**, **EPOC**
+y **EII-Chron** se comparten con la app del iPhone a través de ese servidor, donde se guardan cifrados:
+
+- Al abrir un cuaderno, la app se trae lo del servidor (y los documentos que falten). Al guardar, lo guarda en el equipo y
+  lo sube. Abajo a la izquierda se ve el estado: «Sincronizado con el servidor», «Guardando…» o «Sin conexión».
+- Si otro equipo guardó antes, la app se trae su versión y vuelve a aplicar encima el cambio que acabas de hacer.
+- Sin conexión se sigue trabajando en el equipo; lo pendiente se sube al volver a abrir el cuaderno. Si mientras tanto
+  cambió también en el servidor, se usa el del servidor y lo de este equipo queda en un ZIP en
+  `%LOCALAPPDATA%\EII-Chron\copias-antes-de-sincronizar`, que se recupera con **Restaurar copia**.
+- La primera vez, si el servidor no tiene datos de ese cuaderno y el equipo sí, la app pregunta antes de subirlos.
+- **Restaurar copia** sube lo restaurado al servidor. Los cuadernos propios (creados con **Añadir enfermedad**) y las
+  conversaciones con la IA siguen solo en el equipo.
+
 ## Datos locales
 
 El cuaderno de Crohn conserva sus datos en `%LOCALAPPDATA%\EII-Chron`. Hipoacusia, EPOC y los cuadernos nuevos se guardan en subcarpetas separadas. Todos los cuadernos se cifran con DPAPI para la cuenta de Windows. La aplicación no sincroniza estos datos. Los archivos originales permanecen en su ubicación anterior. Los vínculos a las publicaciones y las búsquedas generales abren el navegador.

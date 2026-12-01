@@ -118,7 +118,7 @@ internal sealed partial class MainWindow : Window
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
             Add(navigation, button, 6);
         }
-        modeLabel.Text = demo ? "Demostración · datos ficticios" : "Cuaderno privado · local";
+        modeLabel.Text = demo ? "Demostración · datos ficticios" : syncStatus ?? "Cuaderno privado · local";
         modeButton.Content = demo ? "Volver a mis datos" : "Ver datos de ejemplo";
         modeButton.Visibility = Area.Key == HealthArea.Crohn.Key ? Visibility.Visible : Visibility.Collapsed;
         content.Children.Clear();
@@ -475,6 +475,7 @@ internal sealed partial class MainWindow : Window
         {
             update();
             store.Save(personal);
+            QueueSync(update);
             return true;
         }
         catch (Exception ex)
