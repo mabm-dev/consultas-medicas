@@ -481,13 +481,14 @@ function explicarEstudio(estudio) {
 // ---------- Navegación ----------
 
 function mostrarVista(nombre) {
-  for (const vista of ["preguntar", "estudios", "cuaderno"]) {
+  for (const vista of ["hoy", "preguntar", "estudios", "cuaderno"]) {
     const activa = vista === nombre;
     $("vista-" + vista).hidden = !activa;
     $("pestana-" + vista).classList.toggle("activa", activa);
     if (activa) $("pestana-" + vista).setAttribute("aria-current", "page"); else $("pestana-" + vista).removeAttribute("aria-current");
   }
   if (nombre === "cuaderno" && window.abrirCuaderno) window.abrirCuaderno();
+  if (nombre === "hoy" && window.abrirHoy) window.abrirHoy();
   window.scrollTo({ top: nombre === "preguntar" ? document.body.scrollHeight : 0 });
 }
 
@@ -500,10 +501,12 @@ document.addEventListener("DOMContentLoaded", () => {
     mostrarEstado("");
     pintar();
     if (!$("vista-cuaderno").hidden && window.abrirCuaderno) window.abrirCuaderno();
+    if (!$("vista-hoy").hidden && window.abrirHoy) window.abrirHoy();
   });
   $("con-datos").checked = estado.conDatos === true;
   $("con-datos").addEventListener("change", () => { estado.conDatos = $("con-datos").checked; guardar(); });
   $("pestana-cuaderno").addEventListener("click", () => mostrarVista("cuaderno"));
+  $("pestana-hoy").addEventListener("click", () => mostrarVista("hoy"));
   $("formulario").addEventListener("submit", (e) => { e.preventDefault(); enviar($("pregunta").value); });
   $("nueva").addEventListener("click", () => { $("anteriores").hidden = true; nueva(); $("pregunta").focus(); });
   $("ver-anteriores").addEventListener("click", () => { $("anteriores").hidden = !$("anteriores").hidden; });
@@ -515,4 +518,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("pestana-estudios").addEventListener("click", () => mostrarVista("estudios"));
   pintar();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  setTimeout(() => mostrarVista("hoy"), 0);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !$("vista-hoy").hidden && window.abrirHoy) window.abrirHoy();
+  });
 });

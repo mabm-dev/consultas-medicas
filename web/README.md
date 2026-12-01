@@ -1,6 +1,6 @@
 # EII-Chron web: la consulta a la IA en el iPhone
 
-Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Tiene tres pestañas:
+Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Se abre en **Hoy**: las tomas de hoy de todos los cuadernos con «Tomada» (la marca se queda en el teléfono), el diario de hoy, las próximas citas y accesos rápidos. Además tiene tres pestañas:
 
 - **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Cada respuesta tiene **Escuchar** (la lee en voz alta) y **Enviar** (menú de compartir del iPhone, por ejemplo WhatsApp). **A− / A+** cambian el tamaño de la letra. Para dictar se usa el micrófono del teclado del iPhone.
 - **Estudios:** búsqueda en Europe PMC (incluye PubMed) escribiendo en español. La IA traduce la búsqueda a términos médicos en inglés; **Explícamelo** abre una conversación nueva con el resumen original del estudio.

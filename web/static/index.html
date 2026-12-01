@@ -17,6 +17,7 @@
   <script src="/cuaderno.js" defer></script>
   <script src="/consulta.js" defer></script>
   <script src="/diario.js" defer></script>
+  <script src="/hoy.js" defer></script>
 </head>
 <body>
   <header class="cabecera">
@@ -38,7 +39,15 @@
   </header>
 
   <main>
-    <section id="vista-preguntar" class="vista" aria-label="Preguntar a la IA">
+    <section id="vista-hoy" class="vista" aria-label="Hoy">
+      <div class="cabecera-hoy">
+        <h2 id="saludo-hoy" class="saludo">Hola</h2>
+        <p id="fecha-hoy" class="fecha-hoy"></p>
+      </div>
+      <div id="contenido-hoy"></div>
+    </section>
+
+    <section id="vista-preguntar" class="vista" aria-label="Preguntar a la IA" hidden>
       <div class="barra">
         <button id="nueva" class="boton secundario" type="button">Nueva conversación</button>
         <button id="ver-anteriores" class="boton secundario" type="button">Anteriores</button>
@@ -97,7 +106,8 @@
   </main>
 
   <nav class="pestanas" aria-label="Secciones">
-    <button id="pestana-preguntar" class="pestana activa" type="button" aria-current="page">Preguntar</button>
+    <button id="pestana-hoy" class="pestana activa" type="button" aria-current="page">Hoy</button>
+    <button id="pestana-preguntar" class="pestana" type="button">Preguntar</button>
     <button id="pestana-estudios" class="pestana" type="button">Estudios</button>
     <button id="pestana-cuaderno" class="pestana" type="button">Cuaderno</button>
   </nav>

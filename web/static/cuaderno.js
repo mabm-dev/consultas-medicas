@@ -359,6 +359,9 @@ function borrar(accion, pregunta) {
 // ---------- Arranque ----------
 
 window.abrirCuaderno = () => {
+  fichaEditando = null;
+  medicamentoEditando = null;
+  diaDiario = null;
   if (!datosCuaderno || datosCuaderno.area !== estado.area) cargarCuaderno();
   else pintarCuaderno();
 };

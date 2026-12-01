@@ -7,6 +7,10 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.6.0 · 1 de diciembre de 2026
+
+- Pantalla **Hoy**, la primera al abrir: medicación de hoy de todos los cuadernos con «Tomada», «Apuntar cómo estoy hoy», próximas citas y accesos rápidos a preguntar, foto de un informe, preparar la consulta y medicación.
+
 ## Web 1.5.0 · 1 de diciembre de 2026
 
 - **Diario** en el iPhone: cada día, dolor, deposiciones, sangre, cansancio y ánimo, con gráficas de los últimos 30 días.
