@@ -126,5 +126,50 @@ class PruebasAviso(unittest.TestCase):
         self.assertEqual(Falso.mensajes, [])
 
 
+class MatrixFalso(BaseHTTPRequestHandler):
+    recibido: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        cuerpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        MatrixFalso.recibido.append((self.path, self.headers.get("Authorization"), cuerpo))
+        respuesta = {"access_token": "token-secreto"} if self.path.endswith("/login") else {"room_id": "!sala:anima"}
+        datos = json.dumps(respuesta).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(datos)))
+        self.end_headers()
+        self.wfile.write(datos)
+
+    do_PUT = do_POST
+
+
+class PruebasConfigurarMatrix(unittest.TestCase):
+    def test_crea_sala_invita_y_guarda_sin_mostrar_token(self):
+        import tempfile
+        import configurar_matrix
+        servidor = ThreadingHTTPServer(("127.0.0.1", 0), MatrixFalso)
+        threading.Thread(target=servidor.serve_forever, daemon=True).start()
+        destino = os.path.join(tempfile.mkdtemp(), "aviso.env")
+        try:
+            with mock.patch.object(configurar_matrix, "SERVIDOR", f"http://127.0.0.1:{servidor.server_address[1]}"), \
+                 mock.patch.object(configurar_matrix, "DESTINO", destino):
+                sala = configurar_matrix.configurar("aviso-salud", "clave", "miguel", "anima")
+        finally:
+            servidor.shutdown()
+        login, sala_creada, mensaje = MatrixFalso.recibido
+        self.assertEqual(login[2]["identifier"]["user"], "aviso-salud")
+        self.assertEqual(sala_creada[1], "Bearer token-secreto")
+        self.assertEqual(sala_creada[2]["invite"], ["@miguel:anima"])
+        self.assertEqual(sala_creada[2]["preset"], "private_chat")
+        self.assertIn("%21sala%3Aanima/send/m.room.message", mensaje[0])
+        self.assertEqual(sala, "!sala:anima")
+        with open(destino, encoding="utf-8") as fichero:
+            self.assertIn("MATRIX_TOKEN=token-secreto\nMATRIX_SALA=!sala:anima\n", fichero.read())
+        if os.name == "posix":
+            self.assertEqual(os.stat(destino).st_mode & 0o777, 0o600)
+
+
 if __name__ == "__main__":
     unittest.main()

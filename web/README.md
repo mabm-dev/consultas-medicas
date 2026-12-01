@@ -58,7 +58,7 @@ MATRIX_TOKEN=token-de-acceso-de-un-usuario-bot
 MATRIX_SALA=!idDeLaSala:tu-servidor
 ```
 
-El bot debe estar dentro de la sala. Para probarlo: `sudo -u eii-web env $(cat /etc/eii-chron-web.env /etc/eii-chron-aviso.env | xargs) python3 /opt/eii-chron-web/aviso.py --prueba`,
+Lo más sencillo: crea el usuario del bot en Matrix y ejecuta `python3 configurar_matrix.py` como root en el contenedor; inicia sesión como el bot, crea la sala «Avisos salud», te invita y guarda este fichero sin mostrar el token. Si lo haces a mano, el bot debe estar dentro de la sala. Para probarlo: `sudo -u eii-web env $(cat /etc/eii-chron-web.env /etc/eii-chron-aviso.env | xargs) python3 /opt/eii-chron-web/aviso.py --prueba`,
 o más sencillo, `systemctl start eii-chron-aviso` y `journalctl -u eii-chron-aviso -n 5`. Sin Matrix configurado, el
 resultado solo queda en el registro.
 
