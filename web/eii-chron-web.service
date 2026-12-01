@@ -1,0 +1,33 @@
+[Unit]
+Description=EII-Chron web (consulta a la IA para el iPhone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=eii-web
+Group=eii-web
+WorkingDirectory=/opt/eii-chron-web
+# OPENROUTER_API_KEY y, si hace falta, EII_MAX_POR_HORA. Solo lo lee root (permisos 600).
+EnvironmentFile=/etc/eii-chron-web.env
+Environment=EII_ANFITRION=127.0.0.1
+Environment=EII_PUERTO=8095
+ExecStart=/usr/bin/python3 -X utf8 /opt/eii-chron-web/servidor.py
+Restart=on-failure
+RestartSec=5
+
+# El servicio solo lee su carpeta y habla con internet; no escribe en disco.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

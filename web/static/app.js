@@ -1,0 +1,345 @@
+"use strict";
+
+// Las conversaciones se guardan solo en este teléfono (localStorage). El servidor no guarda nada.
+const CLAVE = "eii-chron-web-v1";
+const MAX_CONVERSACIONES = 40;
+const $ = (id) => document.getElementById(id);
+
+const estado = cargar();
+let enCurso = null; // { area, id } de la conversación que espera respuesta
+
+function cargar() {
+  try {
+    const datos = JSON.parse(localStorage.getItem(CLAVE) || "null");
+    if (datos && typeof datos === "object" && datos.conversaciones) return datos;
+  } catch { /* datos dañados: se empieza de cero */ }
+  return { area: "eii-chron", conversaciones: {}, actual: {}, traducir: true };
+}
+
+function guardar() {
+  try { localStorage.setItem(CLAVE, JSON.stringify(estado)); }
+  catch { mostrarEstado("No se pudo guardar en este teléfono. Borra conversaciones antiguas.", true); }
+}
+
+function lista() {
+  estado.conversaciones[estado.area] ||= [];
+  return estado.conversaciones[estado.area];
+}
+
+function actual() {
+  const todas = lista();
+  let conversacion = todas.find((c) => c.id === estado.actual[estado.area]);
+  if (!conversacion) {
+    conversacion = todas.find((c) => c.turnos.length === 0) || nueva(false);
+  }
+  return conversacion;
+}
+
+function nueva(pintarAhora = true) {
+  const todas = lista();
+  const vacia = todas.find((c) => c.turnos.length === 0);
+  const conversacion = vacia || { id: crypto.randomUUID?.() || String(Date.now()) + Math.random(), titulo: "Nueva conversación", actualizada: Date.now(), turnos: [] };
+  if (!vacia) todas.push(conversacion);
+  // Se conservan las más recientes.
+  todas.sort((a, b) => b.actualizada - a.actualizada);
+  todas.splice(MAX_CONVERSACIONES);
+  if (!todas.includes(conversacion)) todas.unshift(conversacion);
+  estado.actual[estado.area] = conversacion.id;
+  guardar();
+  if (pintarAhora) pintar();
+  return conversacion;
+}
+
+function titulo(texto) {
+  const lineas = texto.split("\n").map((l) => l.trim()).filter(Boolean);
+  const base = lineas.length > 1 && lineas[0].startsWith("Explícame este estudio") ? lineas[1] : lineas[0] || texto;
+  return base.length > 60 ? base.slice(0, 60).trimEnd() + "…" : base;
+}
+
+// ---------- Respuestas con formato: títulos, listas, **negrita** y `código`, sin HTML de la IA ----------
+
+function enLinea(destino, texto) {
+  for (const parte of texto.matchAll(/\*\*(.+?)\*\*|`([^`]+)`|[^*`]+|[*`]/g)) {
+    if (parte[1] !== undefined) {
+      const fuerte = document.createElement("strong");
+      fuerte.textContent = parte[1];
+      destino.append(fuerte);
+    } else if (parte[2] !== undefined) {
+      const codigo = document.createElement("code");
+      codigo.textContent = parte[2];
+      destino.append(codigo);
+    } else destino.append(parte[0]);
+  }
+}
+
+function formato(texto) {
+  const caja = document.createDocumentFragment();
+  let listaActual = null;
+  for (const bruta of texto.replace(/\r\n/g, "\n").split("\n")) {
+    const linea = bruta.trim();
+    if (!linea || /^([-*_]\s*){3,}$/.test(linea) || /^\|[\s:|-]+\|?$/.test(linea)) { listaActual = null; continue; }
+    const titulo = linea.match(/^(#{1,6})\s+(.*)$/);
+    const vineta = linea.match(/^[-*•]\s+(.*)$/);
+    const numero = linea.match(/^(\d{1,3})[.)]\s+(.*)$/);
+    if (vineta || numero) {
+      const tipo = vineta ? "UL" : "OL";
+      if (!listaActual || listaActual.tagName !== tipo) {
+        listaActual = document.createElement(tipo);
+        if (numero) listaActual.start = Number(numero[1]);
+        caja.append(listaActual);
+      }
+      const elemento = document.createElement("li");
+      enLinea(elemento, vineta ? vineta[1] : numero[2]);
+      listaActual.append(elemento);
+      continue;
+    }
+    listaActual = null;
+    let bloque;
+    if (titulo) {
+      bloque = document.createElement(titulo[1].length <= 2 ? "h2" : "h3");
+      enLinea(bloque, titulo[2].replace(/\*\*/g, ""));
+    } else if (linea.startsWith(">")) {
+      bloque = document.createElement("blockquote");
+      enLinea(bloque, linea.replace(/^>\s*/, ""));
+    } else {
+      bloque = document.createElement("p");
+      enLinea(bloque, linea);
+    }
+    caja.append(bloque);
+  }
+  return caja;
+}
+
+// ---------- Pantalla de preguntas ----------
+
+function mensaje(clase, quien, contenido) {
+  const caja = document.createElement("article");
+  caja.className = "mensaje " + clase;
+  const etiqueta = document.createElement("span");
+  etiqueta.className = "quien";
+  etiqueta.textContent = quien;
+  caja.append(etiqueta, contenido);
+  return caja;
+}
+
+function pintar() {
+  const conversacion = actual();
+  const zona = $("conversacion");
+  zona.replaceChildren();
+  if (conversacion.turnos.length === 0) {
+    const vacio = document.createElement("p");
+    vacio.className = "vacio";
+    vacio.textContent = "Pregunta lo que quieras sobre " + nombreCuaderno() + ": un análisis, un informe, un tratamiento o un estudio. " +
+      "Para dictar, toca el micrófono del teclado.";
+    zona.append(vacio);
+  }
+  conversacion.turnos.forEach((turno, indice) => {
+    const pregunta = document.createElement("div");
+    pregunta.textContent = turno.pregunta.length > 700 ? turno.pregunta.slice(0, 700).trimEnd() + "…" : turno.pregunta;
+    zona.append(mensaje("tuyo", "Tú", pregunta));
+    if (turno.respuesta) {
+      zona.append(mensaje("ia", "Respuesta de la IA", formato(turno.respuesta)));
+    } else if (!(enCurso && enCurso.id === conversacion.id && indice === conversacion.turnos.length - 1)) {
+      const reintentar = document.createElement("button");
+      reintentar.className = "boton secundario pequeno";
+      reintentar.type = "button";
+      reintentar.textContent = "Volver a preguntar";
+      reintentar.addEventListener("click", () => enviar(null));
+      const caja = document.createElement("div");
+      caja.append("Sin respuesta. ", reintentar);
+      zona.append(mensaje("ia", "Respuesta de la IA", caja));
+    }
+  });
+  const esperando = Boolean(enCurso);
+  $("enviar").disabled = esperando;
+  $("nueva").disabled = esperando;
+  $("pregunta").disabled = esperando && enCurso.id === conversacion.id;
+  pintarAnteriores();
+}
+
+function pintarAnteriores() {
+  const caja = $("anteriores");
+  caja.replaceChildren();
+  const conTexto = lista().filter((c) => c.turnos.length > 0).sort((a, b) => b.actualizada - a.actualizada);
+  $("ver-anteriores").hidden = conTexto.length === 0;
+  for (const c of conTexto) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = c.titulo;
+    if (c.id === estado.actual[estado.area]) boton.className = "actual";
+    boton.addEventListener("click", () => {
+      if (enCurso) return;
+      estado.actual[estado.area] = c.id;
+      guardar();
+      caja.hidden = true;
+      pintar();
+      window.scrollTo({ top: document.body.scrollHeight });
+    });
+    caja.append(boton);
+  }
+}
+
+function mostrarEstado(texto, error = false, id = "estado") {
+  const zona = $(id);
+  zona.textContent = texto;
+  zona.classList.toggle("error", error);
+}
+
+async function llamar(ruta, cuerpo) {
+  let respuesta;
+  try {
+    respuesta = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  } catch {
+    throw new Error("No hay conexión con el servidor. Comprueba que el iPhone tiene internet y Tailscale activado.");
+  }
+  let datos = {};
+  try { datos = await respuesta.json(); } catch { /* sin cuerpo */ }
+  if (!respuesta.ok) throw new Error(datos.error || "No se pudo completar. Prueba de nuevo.");
+  return datos;
+}
+
+/** Envía la pregunta escrita, o vuelve a enviar la última sin respuesta si texto es null. */
+async function enviar(texto) {
+  if (enCurso) return;
+  const conversacion = actual();
+  if (texto !== null) {
+    texto = texto.trim();
+    if (!texto) return mostrarEstado("Escribe una pregunta.");
+    const ultima = conversacion.turnos.at(-1);
+    if (ultima && !ultima.respuesta) conversacion.turnos.pop(); // una pregunta sin respuesta se sustituye
+    if (conversacion.turnos.length === 0) conversacion.titulo = titulo(texto);
+    conversacion.turnos.push({ pregunta: texto, respuesta: null });
+  }
+  conversacion.actualizada = Date.now();
+  guardar();
+  const area = estado.area;
+  enCurso = { area, id: conversacion.id };
+  $("pregunta").value = "";
+  mostrarEstado("Pensando la respuesta…");
+  pintar();
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  const mensajes = conversacion.turnos.flatMap((t) => t.respuesta
+    ? [{ rol: "user", texto: t.pregunta }, { rol: "assistant", texto: t.respuesta }]
+    : [{ rol: "user", texto: t.pregunta }]);
+  try {
+    const datos = await llamar("/api/preguntar", { area, mensajes });
+    conversacion.turnos.at(-1).respuesta = datos.respuesta;
+    conversacion.actualizada = Date.now();
+    guardar();
+    mostrarEstado("");
+  } catch (error) {
+    mostrarEstado(error.message, true);
+  } finally {
+    enCurso = null;
+    if (estado.area === area) pintar();
+  }
+}
+
+function nombreCuaderno() {
+  return $("cuaderno").selectedOptions[0]?.textContent || "EII-Chron";
+}
+
+// ---------- Estudios ----------
+
+let ultimaBusqueda = null;
+
+async function buscar(evento) {
+  evento.preventDefault();
+  const texto = $("busqueda").value.trim();
+  if (!texto) return mostrarEstado("Escribe qué quieres buscar.", false, "estado-estudios");
+  $("busqueda").blur();
+  mostrarEstado("Buscando estudios…", false, "estado-estudios");
+  $("resultados").replaceChildren();
+  try {
+    const datos = await llamar("/api/estudios", {
+      texto, area: estado.area, tipo: $("tipo").value, recientes: $("orden").value === "recientes", traducir: estado.traducir !== false,
+    });
+    ultimaBusqueda = datos;
+    pintarEstudios(datos);
+  } catch (error) {
+    mostrarEstado(error.message, true, "estado-estudios");
+  }
+}
+
+function pintarEstudios(datos) {
+  const encontrados = datos.estudios.length;
+  mostrarEstado((encontrados === 0 ? "No hay estudios con resumen para esa búsqueda."
+    : `${encontrados} de ${datos.total.toLocaleString("es-ES")} estudios con resumen.`) +
+    (datos.buscado_como ? ` Buscado en inglés como «${datos.buscado_como}».` : ""), false, "estado-estudios");
+  const zona = $("resultados");
+  zona.replaceChildren();
+  for (const estudio of datos.estudios) {
+    const caja = document.createElement("article");
+    caja.className = "estudio";
+    const tipo = document.createElement("div");
+    tipo.className = "tipo";
+    tipo.textContent = [estudio.tipo, estudio.anio].filter(Boolean).join(" · ");
+    const nombre = document.createElement("h2");
+    nombre.textContent = estudio.titulo;
+    const cita = document.createElement("p");
+    cita.className = "cita";
+    cita.textContent = [estudio.autores, estudio.revista, estudio.anio].filter(Boolean).join(" · ");
+    const extracto = document.createElement("p");
+    extracto.className = "extracto";
+    extracto.textContent = estudio.resumen.length > 320 ? estudio.resumen.slice(0, 320).trimEnd() + "…" : estudio.resumen;
+    const acciones = document.createElement("div");
+    acciones.className = "acciones";
+    const explicar = document.createElement("button");
+    explicar.type = "button";
+    explicar.className = "boton principal pequeno";
+    explicar.textContent = "Explícamelo";
+    explicar.addEventListener("click", () => explicarEstudio(estudio));
+    const fuente = document.createElement("a");
+    fuente.className = "boton secundario pequeno";
+    fuente.href = estudio.enlace;
+    fuente.target = "_blank";
+    fuente.rel = "noopener noreferrer";
+    fuente.textContent = "Leer fuente";
+    acciones.append(explicar, fuente);
+    caja.append(tipo, nombre, cita, extracto, acciones);
+    zona.append(caja);
+  }
+}
+
+function explicarEstudio(estudio) {
+  if (enCurso) return mostrarEstado("Espera a que termine la respuesta en curso.", false, "estado-estudios");
+  const cita = [estudio.autores, estudio.revista, estudio.anio].filter(Boolean).join(" · ");
+  const texto = "Explícame este estudio en español sencillo. Dime qué investigaron, a quién estudiaron, qué encontraron y qué límites tiene." +
+    " El resumen original completo está abajo: no hace falta abrir el enlace." +
+    `\n\n${estudio.titulo}\n${cita}\nTipo: ${estudio.tipo}\n${estudio.enlace}\n\nResumen original:\n${estudio.resumen}`;
+  nueva(false);
+  mostrarVista("preguntar");
+  enviar(texto);
+}
+
+// ---------- Navegación ----------
+
+function mostrarVista(nombre) {
+  const preguntar = nombre === "preguntar";
+  $("vista-preguntar").hidden = !preguntar;
+  $("vista-estudios").hidden = preguntar;
+  for (const [id, activa] of [["pestana-preguntar", preguntar], ["pestana-estudios", !preguntar]]) {
+    $(id).classList.toggle("activa", activa);
+    if (activa) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+  }
+  window.scrollTo({ top: preguntar ? document.body.scrollHeight : 0 });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("cuaderno").value = estado.area;
+  $("cuaderno").addEventListener("change", () => {
+    estado.area = $("cuaderno").value;
+    guardar();
+    $("anteriores").hidden = true;
+    mostrarEstado("");
+    pintar();
+  });
+  $("formulario").addEventListener("submit", (e) => { e.preventDefault(); enviar($("pregunta").value); });
+  $("nueva").addEventListener("click", () => { $("anteriores").hidden = true; nueva(); $("pregunta").focus(); });
+  $("ver-anteriores").addEventListener("click", () => { $("anteriores").hidden = !$("anteriores").hidden; });
+  $("buscador").addEventListener("submit", buscar);
+  $("pestana-preguntar").addEventListener("click", () => mostrarVista("preguntar"));
+  $("pestana-estudios").addEventListener("click", () => mostrarVista("estudios"));
+  pintar();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+});

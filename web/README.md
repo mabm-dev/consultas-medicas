@@ -1,0 +1,62 @@
+# EII-Chron web: la consulta a la IA en el iPhone
+
+Una app web que se instala en la pantalla de inicio del iPhone y se abre como cualquier otra app. Tiene dos pestañas:
+
+- **Preguntar:** chat con la IA, con el contexto del cuaderno elegido (EII-Chron, EPOC o Hipoacusia), respuestas con formato y conversaciones anteriores. Para dictar se usa el micrófono del teclado del iPhone.
+- **Estudios:** búsqueda en Europe PMC (incluye PubMed) escribiendo en español. La IA traduce la búsqueda a términos médicos en inglés; **Explícamelo** abre una conversación nueva con el resumen original del estudio.
+
+En el teléfono no hay que configurar nada: ni clave ni ajustes.
+
+## Cómo funciona
+
+```
+iPhone (Safari, app en la pantalla de inicio)
+   │  HTTPS dentro de Tailscale (no está abierto a internet)
+   ▼
+tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (con la clave)
+                                                   └─► Europe PMC
+```
+
+- La **clave de OpenRouter** está solo en el servidor (`/etc/eii-chron-web.env`, permisos 600). El teléfono nunca la recibe.
+- El servidor **no guarda** preguntas ni respuestas, y en su registro solo apunta método, ruta y resultado. Las conversaciones se quedan en el propio iPhone.
+- Usa los mismos ajustes que la app de Windows: modelo `deepseek/deepseek-v4.1-flash-1017`, el proveedor más barato (`provider.sort = price`), razonamiento corto, 4.000 tokens de salida y el mismo contexto por cuaderno.
+- Admite como mucho 60 llamadas a la IA por hora (`EII_MAX_POR_HORA`), para que un fallo no dispare el gasto. Si la clave deja de valer o se acaba el saldo, la app dice «Consulta con el administrador».
+- Conviene que la clave sea **solo para esta app** y tenga un límite de gasto en OpenRouter.
+
+## Instalación (contenedor LXC con Debian 12)
+
+1. Crea un contenedor pequeño (1 núcleo, 256 MB, 2 GB de disco, sin privilegios) y entra en él como root.
+2. Instala Tailscale en modo de red de usuario (no necesita `/dev/net/tun` en el contenedor):
+
+   ```sh
+   apt-get update && apt-get install -y curl git python3
+   curl -fsSL https://tailscale.com/install.sh | sh
+   echo 'FLAGS="--tun=userspace-networking"' >> /etc/default/tailscaled
+   systemctl restart tailscaled
+   tailscale up --hostname=eii-salud
+   ```
+
+   `tailscale up` muestra un enlace para dar de alta la máquina en tu red.
+3. Copia la carpeta `web/` del repositorio al contenedor y ejecuta `sh instalar.sh` dentro de ella. Te pedirá la clave de OpenRouter y dejará el servicio funcionando y publicado con HTTPS en `https://eii-salud.<tu-red>.ts.net`.
+   La primera vez, Tailscale puede pedirte que actives HTTPS para tu red: lo indica con un enlace.
+
+Para actualizar, copia la nueva carpeta `web/` y vuelve a ejecutar `sh instalar.sh`. La clave se conserva.
+
+## Darle acceso a otra persona sin abrirle tu red
+
+En la consola de Tailscale, en **Machines**, abre `eii-salud` y elige **Share**. Envía la invitación al correo con el que esa persona entrará en Tailscale. Así solo ve esta máquina, no el resto de tus equipos.
+
+En su iPhone:
+
+1. Instala **Tailscale** desde el App Store, entra con su cuenta y acepta la invitación. En los ajustes de Tailscale, activa **VPN On Demand** para que se conecte solo.
+2. Abre `https://eii-salud.<tu-red>.ts.net` en **Safari**, pulsa **Compartir → Añadir a pantalla de inicio**.
+
+Desde ahí se abre con su icono, como cualquier app.
+
+## Probar sin clave
+
+```sh
+python demo_local.py              # http://127.0.0.1:8096, con la IA y Europe PMC simulados
+python -m unittest -v test_servidor
+python iconos.py                  # vuelve a dibujar los iconos
+```

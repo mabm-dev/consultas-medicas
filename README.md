@@ -8,6 +8,7 @@ La aplicación organiza informes, resultados y notas en cuadernos separados. El 
 
 - **Windows** tiene un ejecutable con comparativas, OCR, consultas a la IA y copias locales.
 - **iPhone** tiene un proyecto nativo para PDF, fotos y textos guardados desde el teléfono. El paquete instalable requiere la compilación y firma de Apple.
+- **Consulta a la IA en el iPhone:** una app web que se añade a la pantalla de inicio, con chat por cuaderno y búsqueda de estudios en español. La clave de la IA se queda en un servidor propio, dentro de Tailscale. Está en [web/](web/README.md).
 
 Los informes, las conversaciones y las claves se guardan en el equipo que usa la aplicación.
 

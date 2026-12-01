@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Consulta de salud</title>
+  <meta name="theme-color" content="#17674F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Consulta">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icono-180.png">
+  <link rel="icon" href="/icono-192.png">
+  <link rel="stylesheet" href="/estilo.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="cabecera">
+    <div class="cabecera-fila">
+      <h1>Consulta de salud</h1>
+      <label class="cuaderno">
+        <span class="oculto">Cuaderno</span>
+        <select id="cuaderno" aria-label="Cuaderno">
+          <option value="eii-chron">EII-Chron</option>
+          <option value="epoc">EPOC</option>
+          <option value="hipoacusia">Hipoacusia</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section id="vista-preguntar" class="vista" aria-label="Preguntar a la IA">
+      <div class="barra">
+        <button id="nueva" class="boton secundario" type="button">Nueva conversación</button>
+        <button id="ver-anteriores" class="boton secundario" type="button">Anteriores</button>
+      </div>
+      <div id="anteriores" class="anteriores" hidden></div>
+      <div id="conversacion" class="conversacion" aria-live="polite"></div>
+      <p id="estado" class="estado" role="status"></p>
+      <form id="formulario" class="redactor">
+        <textarea id="pregunta" rows="2" maxlength="18000" placeholder="Escribe o dicta tu pregunta" aria-label="Tu pregunta"></textarea>
+        <button id="enviar" class="boton principal" type="submit">Preguntar</button>
+      </form>
+    </section>
+
+    <section id="vista-estudios" class="vista" aria-label="Buscar estudios" hidden>
+      <form id="buscador" class="tarjeta">
+        <label for="busqueda" class="etiqueta">¿Qué quieres buscar?</label>
+        <input id="busqueda" type="search" maxlength="300" placeholder="Por ejemplo: cansancio y anemia" autocomplete="off">
+        <div class="opciones">
+          <label><span class="etiqueta-pequena">Tipo</span>
+            <select id="tipo">
+              <option value="todos">Todos los estudios</option>
+              <option value="revisiones">Revisiones y metaanálisis</option>
+              <option value="ensayos">Ensayos clínicos</option>
+            </select>
+          </label>
+          <label><span class="etiqueta-pequena">Orden</span>
+            <select id="orden">
+              <option value="relevantes">Más relevantes</option>
+              <option value="recientes">Más recientes</option>
+            </select>
+          </label>
+        </div>
+        <button class="boton principal" type="submit">Buscar estudios</button>
+        <p class="nota">Puedes escribir en español: la IA lo traduce a términos médicos en inglés y busca en Europe PMC, que incluye PubMed.</p>
+      </form>
+      <p id="estado-estudios" class="estado" role="status"></p>
+      <div id="resultados"></div>
+    </section>
+  </main>
+
+  <nav class="pestanas" aria-label="Secciones">
+    <button id="pestana-preguntar" class="pestana activa" type="button" aria-current="page">Preguntar</button>
+    <button id="pestana-estudios" class="pestana" type="button">Estudios</button>
+  </nav>
+</body>
+</html>

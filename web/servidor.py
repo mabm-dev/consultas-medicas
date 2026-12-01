@@ -1,0 +1,412 @@
+"""EII-Chron web: la consulta a la IA y la búsqueda de estudios para el iPhone.
+
+Un servidor pequeño, sin dependencias, que solo escucha en este equipo (127.0.0.1). Tailscale lo publica con HTTPS
+dentro de la red privada («tailscale serve»), así que no queda abierto a internet.
+
+La clave de OpenRouter vive solo aquí, en una variable de entorno. El teléfono nunca la ve: abre la app y pregunta.
+Las conversaciones se guardan en el propio teléfono; el servidor no guarda nada de lo que se pregunta.
+
+Los ajustes de la IA son los de la app de Windows (OpenRouter.cs): mismo modelo, proveedor más barato, razonamiento
+corto y el mismo texto de contexto por cuaderno.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import mimetypes
+import os
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+MODELO = os.environ.get("EII_MODELO", "deepseek/deepseek-v4.1-flash-1017")
+OPENROUTER_URL = os.environ.get("EII_OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions")
+EUROPEPMC_URL = os.environ.get("EII_EUROPEPMC_URL", "https://www.ebi.ac.uk/europepmc/webservices/rest/search")
+MAX_TOKENS = 4000
+PRESUPUESTO = 24000  # bytes de conversación que se envían, como en Windows (AiThreadContext.Budget)
+MAX_PREGUNTA = 18000
+MAX_BUSQUEDA = 300
+MAX_CUERPO = 256 * 1024
+# Tope de llamadas a la IA por hora, entre todas las pantallas: un bucle o un fallo no puede disparar el gasto.
+MAX_POR_HORA = int(os.environ.get("EII_MAX_POR_HORA", "60"))
+
+AVISO_ADMIN = "La IA no está disponible ahora mismo. Consulta con el administrador."
+NOTA_CORTADA = "[Respuesta cortada: el modelo llegó al límite de longitud. Pide «continúa» o una versión más breve.]"
+
+INSTRUCCIONES = """Responde en español claro. Si se te da un resumen científico, distingue qué investigaron,
+qué encontraron, a quién estudiaron y cuáles son sus límites. Conserva números y unidades.
+Si el usuario solo comparte un enlace y no puedes leer su contenido, pídele el texto.
+Distingue evidencia científica de consejos personales. No diagnostiques ni recomiendes
+cambiar medicación. No inventes citas, datos, resultados ni referencias.
+Formato: títulos cortos con ##, listas con guiones y **negrita** solo para lo importante. No uses tablas."""
+
+OTRA_ENFERMEDAD = (" Si la pregunta es sobre otra enfermedad, respóndela igualmente y sugiere usar el cuaderno que "
+                   "corresponda.")
+
+CUADERNOS = {
+    "eii-chron": {
+        "nombre": "EII-Chron",
+        "contexto": "Este chat pertenece al cuaderno EII-Chron: enfermedad inflamatoria intestinal, sobre todo enfermedad "
+                    "de Crohn. Sirve para entender analíticas (calprotectina fecal, PCR, hemograma, ferritina, albúmina), "
+                    "colonoscopias e índices endoscópicos, biopsias, ecografía intestinal y resonancia; para leer estudios "
+                    "científicos sobre fármacos (biológicos, inmunomoduladores, moléculas pequeñas), dieta, brotes, "
+                    "remisión y cirugía; y para preparar preguntas para el equipo de digestivo o la unidad de EII.",
+    },
+    "epoc": {
+        "nombre": "EPOC",
+        "contexto": "Este chat pertenece al cuaderno de EPOC: enfermedad pulmonar obstructiva crónica. Sirve para entender "
+                    "espirometrías (FEV1, FVC, FEV1/FVC), oximetrías, gasometrías y la prueba de marcha; para leer estudios "
+                    "científicos sobre inhaladores, rehabilitación respiratoria, exacerbaciones, vacunas y oxigenoterapia; "
+                    "y para preparar preguntas para neumología.",
+    },
+    "hipoacusia": {
+        "nombre": "Hipoacusia",
+        "contexto": "Este chat pertenece al cuaderno de Hipoacusia: pérdida de audición. Sirve para entender audiometrías "
+                    "(umbrales en dB por frecuencia), timpanometrías, logoaudiometrías e informes de audición; para leer "
+                    "estudios científicos sobre causas, evolución, audífonos, implantes y protección auditiva; y para "
+                    "preparar preguntas para otorrinolaringología o audiología.",
+    },
+}
+
+FILTROS = {
+    "todos": "",
+    "revisiones": ' AND (PUB_TYPE:"review" OR PUB_TYPE:"systematic-review" OR PUB_TYPE:"meta-analysis")',
+    "ensayos": ' AND (PUB_TYPE:"randomized controlled trial" OR PUB_TYPE:"clinical trial")',
+}
+
+TIPOS = [
+    ("Meta-Analysis", "Metaanálisis"), ("Systematic Review", "Revisión sistemática"),
+    ("Randomized Controlled Trial", "Ensayo aleatorizado"), ("Clinical Trial", "Ensayo clínico"),
+    ("Practice Guideline", "Guía clínica"), ("Guideline", "Guía clínica"), ("Review", "Revisión"),
+    ("Observational Study", "Estudio observacional"), ("Comparative Study", "Estudio comparativo"),
+    ("Case Reports", "Caso clínico"), ("Preprint", "Preprint (sin revisión por pares)"),
+]
+
+ESTATICOS = Path(__file__).resolve().parent / "static"
+
+
+class ErrorVisible(Exception):
+    """Un error con un texto pensado para quien usa la app."""
+
+    def __init__(self, texto: str, estado: int = 502):
+        super().__init__(texto)
+        self.texto = texto
+        self.estado = estado
+
+
+class Limite:
+    """Cuenta las llamadas a la IA de la última hora."""
+
+    def __init__(self, maximo: int):
+        self.maximo = maximo
+        self.llamadas: list[float] = []
+        self.cerrojo = threading.Lock()
+
+    def permitir(self) -> bool:
+        ahora = time.monotonic()
+        with self.cerrojo:
+            self.llamadas = [t for t in self.llamadas if ahora - t < 3600]
+            if len(self.llamadas) >= self.maximo:
+                return False
+            self.llamadas.append(ahora)
+            return True
+
+
+limite = Limite(MAX_POR_HORA)
+
+
+def contexto(area: str) -> str:
+    cuaderno = CUADERNOS.get(area) or CUADERNOS["eii-chron"]
+    return INSTRUCCIONES + "\n" + cuaderno["contexto"] + OTRA_ENFERMEDAD
+
+
+def recortar(mensajes: list[dict]) -> list[dict]:
+    """Los mensajes más recientes que caben en el presupuesto, empezando siempre por una pregunta."""
+    elegidos: list[dict] = []
+    total = 0
+    for mensaje in reversed(mensajes):
+        tamano = len(mensaje["content"].encode("utf-8")) + 24
+        if elegidos and total + tamano > PRESUPUESTO:
+            break
+        elegidos.append(mensaje)
+        total += tamano
+    elegidos.reverse()
+    while elegidos and elegidos[0]["role"] != "user":
+        elegidos.pop(0)
+    return elegidos
+
+
+def texto_error(estado: int) -> str:
+    if estado in (401, 402, 403):
+        return AVISO_ADMIN  # clave, saldo o límite de gasto: no lo puede arreglar quien usa la app
+    if estado == 429:
+        return "La IA está recibiendo demasiadas preguntas. Espera un poco y vuelve a intentarlo."
+    if estado in (408, 502, 503, 504):
+        return "La IA no responde ahora mismo. Prueba de nuevo en unos minutos."
+    if estado == 413:
+        return "La conversación es demasiado larga. Empieza una nueva."
+    return "La IA no pudo completar la consulta."
+
+
+def preguntar_ia(mensajes: list[dict], area: str) -> str:
+    clave = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not clave:
+        raise ErrorVisible(AVISO_ADMIN, 503)
+    if not limite.permitir():
+        raise ErrorVisible("Se han hecho muchas preguntas en la última hora. Espera un poco y vuelve a intentarlo.", 429)
+    cuerpo = json.dumps({
+        "model": MODELO,
+        "messages": [{"role": "system", "content": contexto(area)}] + mensajes,
+        "max_tokens": MAX_TOKENS,
+        "stream": False,
+        "provider": {"sort": "price"},
+        "reasoning": {"effort": "low"},
+    }).encode("utf-8")
+    peticion = urllib.request.Request(OPENROUTER_URL, data=cuerpo, method="POST", headers={
+        "Authorization": "Bearer " + clave, "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(peticion, timeout=240) as respuesta:
+            datos = json.loads(respuesta.read(4 * 1024 * 1024))
+    except urllib.error.HTTPError as error:
+        raise ErrorVisible(texto_error(error.code)) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ErrorVisible("No se pudo conectar con la IA. Prueba de nuevo en unos minutos.") from None
+    except json.JSONDecodeError:
+        raise ErrorVisible("La IA devolvió una respuesta que no se pudo leer.") from None
+    if isinstance(datos.get("error"), dict):
+        codigo = datos["error"].get("code")
+        raise ErrorVisible(texto_error(codigo if isinstance(codigo, int) else 0))
+    try:
+        eleccion = datos["choices"][0]
+    except (KeyError, IndexError, TypeError):
+        raise ErrorVisible("La IA no devolvió texto. Prueba a reformular la pregunta.") from None
+    contenido = (eleccion.get("message") or {}).get("content")
+    cortada = eleccion.get("finish_reason") == "length"
+    if isinstance(contenido, str) and contenido.strip():
+        return contenido.strip() + ("\n\n" + NOTA_CORTADA if cortada else "")
+    if cortada:
+        raise ErrorVisible("La IA gastó todo el espacio pensando y no llegó a responder. Prueba con una pregunta más concreta.")
+    raise ErrorVisible("La IA no devolvió texto. Prueba a reformular la pregunta.")
+
+
+def peticion_traduccion(texto: str) -> str:
+    return ("Convierte esta búsqueda en términos de búsqueda en inglés para PubMed y Europe PMC. Usa los nombres médicos "
+            "en inglés (por ejemplo «Crohn disease», «fatigue», «iron deficiency anemia»). Si la búsqueda no nombra "
+            "ninguna enfermedad, añade la del cuaderno. Si ya está en inglés, déjala igual. Responde solo con los términos "
+            "en una línea, sin comillas, sin explicación y sin operadores. Máximo 12 palabras.\n\nBúsqueda: " + texto)
+
+
+def limpiar_terminos(respuesta: str) -> str | None:
+    """Los términos en inglés, o None si la respuesta no sirve (entonces se busca tal cual)."""
+    if NOTA_CORTADA in respuesta:
+        return None
+    linea = next((l.strip() for l in respuesta.replace("\r", "").split("\n") if l.strip()), "")
+    linea = linea.replace("**", "").strip(" \"'«»“”`.*#")
+    for etiqueta in ("Términos:", "Terminos:", "Search terms:", "Búsqueda:"):
+        if linea.lower().startswith(etiqueta.lower()):
+            linea = linea[len(etiqueta):].strip()
+    palabras = linea.split()
+    if not palabras or len(palabras) > 16 or len(linea) > MAX_BUSQUEDA:
+        return None
+    return " ".join(palabras)
+
+
+def texto_plano(valor: str) -> str:
+    texto = re.sub(r"<h4>(.*?)</h4>", r"\n\1: ", valor, flags=re.IGNORECASE)
+    # Solo etiquetas reales: los resúmenes traen «P<0.017» y un «<[^>]+>» se comería el texto.
+    texto = re.sub(r"</?[A-Za-z][A-Za-z0-9]*(\s[^<>]*)?/?>", "", texto)
+    texto = html.unescape(texto)
+    texto = re.sub(r"[ \t]+", " ", texto)
+    return re.sub(r"\n{2,}", "\n", texto).strip()
+
+
+def tipo_estudio(tipos: list[str]) -> str:
+    minusculas = {t.lower() for t in tipos}
+    for ingles, espanol in TIPOS:
+        if ingles.lower() in minusculas:
+            return espanol
+    return "Artículo"
+
+
+def leer_estudio(item: dict) -> dict | None:
+    def campo(origen, nombre):
+        valor = origen.get(nombre) if isinstance(origen, dict) else None
+        return valor.strip() if isinstance(valor, str) else ""
+
+    titulo = texto_plano(campo(item, "title"))
+    resumen = texto_plano(campo(item, "abstractText"))
+    if not titulo or not resumen:
+        return None
+    revista = campo((item.get("journalInfo") or {}).get("journal") or {}, "title") or campo(item, "bookOrReportDetails")
+    tipos = ((item.get("pubTypeList") or {}).get("pubType")) or []
+    tipos = [t for t in tipos if isinstance(t, str)] if isinstance(tipos, list) else []
+    pmid, doi = campo(item, "pmid"), campo(item, "doi")
+    if pmid:
+        enlace = f"https://pubmed.ncbi.nlm.nih.gov/{urllib.parse.quote(pmid)}/"
+    elif doi:
+        enlace = f"https://doi.org/{doi}"
+    else:
+        enlace = (f"https://europepmc.org/article/{urllib.parse.quote(campo(item, 'source'))}/"
+                  f"{urllib.parse.quote(campo(item, 'id'))}")
+    autores = campo(item, "authorString")
+    if len(autores) > 160:
+        autores = autores[:160].rstrip(" ,") + "…"
+    return {"titulo": titulo, "autores": autores, "revista": texto_plano(revista), "anio": campo(item, "pubYear"),
+            "tipo": tipo_estudio(tipos), "resumen": resumen, "enlace": enlace}
+
+
+def buscar_estudios(terminos: str, filtro: str, recientes: bool) -> tuple[int, list[dict]]:
+    consulta = f"({terminos.strip()}) AND HAS_ABSTRACT:y" + FILTROS.get(filtro, "")
+    parametros = {"query": consulta, "format": "json", "resultType": "core", "pageSize": "15"}
+    if recientes:
+        parametros["sort"] = "P_PDATE_D desc"
+    direccion = EUROPEPMC_URL + "?" + urllib.parse.urlencode(parametros)
+    try:
+        with urllib.request.urlopen(direccion, timeout=30) as respuesta:
+            datos = json.loads(respuesta.read(4 * 1024 * 1024))
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ErrorVisible("No se pudo conectar con Europe PMC. Prueba de nuevo en unos minutos.") from None
+    except json.JSONDecodeError:
+        raise ErrorVisible("Europe PMC devolvió una respuesta que no se pudo leer.") from None
+    total = datos.get("hitCount") if isinstance(datos.get("hitCount"), int) else 0
+    resultados = ((datos.get("resultList") or {}).get("result")) or []
+    estudios = [e for e in (leer_estudio(i) for i in resultados if isinstance(i, dict)) if e]
+    return total, estudios
+
+
+def api_preguntar(datos: dict) -> dict:
+    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
+    mensajes = []
+    for mensaje in datos.get("mensajes") or []:
+        if not isinstance(mensaje, dict) or mensaje.get("rol") not in ("user", "assistant"):
+            raise ErrorVisible("La conversación no tiene un formato válido.", 400)
+        texto = mensaje.get("texto")
+        if not isinstance(texto, str) or not texto.strip():
+            raise ErrorVisible("La conversación no tiene un formato válido.", 400)
+        mensajes.append({"role": mensaje["rol"], "content": texto.strip()})
+    if not mensajes or mensajes[-1]["role"] != "user":
+        raise ErrorVisible("Escribe una pregunta.", 400)
+    if len(mensajes[-1]["content"]) > MAX_PREGUNTA:
+        raise ErrorVisible("La pregunta es demasiado larga. Acórtala un poco.", 400)
+    return {"respuesta": preguntar_ia(recortar(mensajes), area)}
+
+
+def api_estudios(datos: dict) -> dict:
+    texto = datos.get("texto")
+    if not isinstance(texto, str) or not texto.strip():
+        raise ErrorVisible("Escribe qué quieres buscar.", 400)
+    texto = " ".join(texto.split())
+    if len(texto) > MAX_BUSQUEDA:
+        raise ErrorVisible("La búsqueda es demasiado larga.", 400)
+    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
+    terminos, buscado_como = texto, None
+    if datos.get("traducir", True):
+        try:
+            ingles = limpiar_terminos(preguntar_ia([{"role": "user", "content": peticion_traduccion(texto)}], area))
+        except ErrorVisible:
+            ingles = None  # sin traducción se busca tal cual
+        if ingles:
+            terminos = ingles
+            if ingles.lower() != texto.lower():
+                buscado_como = ingles
+    filtro = datos.get("tipo") if datos.get("tipo") in FILTROS else "todos"
+    total, estudios = buscar_estudios(terminos, filtro, bool(datos.get("recientes")))
+    return {"buscado_como": buscado_como, "total": total, "estudios": estudios}
+
+
+class Manejador(BaseHTTPRequestHandler):
+    server_version = "EII-Chron-web"
+    sys_version = ""
+
+    def log_message(self, formato, *args):  # sin preguntas ni búsquedas en el registro: solo método, ruta y estado
+        sys.stderr.write("%s %s\n" % (self.log_date_time_string(), formato % args))
+
+    def cabeceras_seguridad(self):
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+                         "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def responder_json(self, estado: int, datos: dict):
+        cuerpo = json.dumps(datos, ensure_ascii=False).encode("utf-8")
+        self.send_response(estado)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.cabeceras_seguridad()
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def do_GET(self):
+        ruta = urllib.parse.urlsplit(self.path).path
+        if ruta == "/salud":
+            self.responder_json(200, {"ok": True})
+            return
+        nombre = "index.html" if ruta in ("/", "") else ruta.lstrip("/")
+        archivo = (ESTATICOS / nombre).resolve()
+        if ESTATICOS not in archivo.parents or not archivo.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        datos = archivo.read_bytes()
+        tipo = {".webmanifest": "application/manifest+json", ".js": "text/javascript"}.get(
+            archivo.suffix, mimetypes.guess_type(archivo.name)[0] or "application/octet-stream")
+        if tipo.startswith("text/") or tipo.endswith("json"):
+            tipo += "; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Cache-Control", "no-cache")
+        self.cabeceras_seguridad()
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def do_POST(self):
+        ruta = urllib.parse.urlsplit(self.path).path
+        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios}.get(ruta)
+        if accion is None:
+            self.responder_json(404, {"error": "No existe."})
+            return
+        try:
+            largo = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            largo = -1
+        if largo <= 0 or largo > MAX_CUERPO or "application/json" not in (self.headers.get("Content-Type") or ""):
+            self.responder_json(400, {"error": "La petición no es válida."})
+            return
+        try:
+            datos = json.loads(self.rfile.read(largo))
+            if not isinstance(datos, dict):
+                raise ValueError
+        except ValueError:
+            self.responder_json(400, {"error": "La petición no es válida."})
+            return
+        try:
+            self.responder_json(200, accion(datos))
+        except ErrorVisible as error:
+            self.responder_json(error.estado, {"error": error.texto})
+        except Exception:  # noqa: BLE001 - nunca se enseña un error interno
+            self.responder_json(500, {"error": "Algo ha fallado en el servidor. Prueba de nuevo."})
+
+
+def main():
+    anfitrion = os.environ.get("EII_ANFITRION", "127.0.0.1")
+    puerto = int(os.environ.get("EII_PUERTO", "8095"))
+    if not os.environ.get("OPENROUTER_API_KEY", "").strip():
+        sys.stderr.write("Aviso: falta OPENROUTER_API_KEY; la app dirá que consulte con el administrador.\n")
+    servidor = ThreadingHTTPServer((anfitrion, puerto), Manejador)
+    sys.stderr.write(f"EII-Chron web en http://{anfitrion}:{puerto}\n")
+    servidor.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

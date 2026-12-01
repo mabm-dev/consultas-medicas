@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.0.0 · 1 de diciembre de 2026
+
+- Consulta a la IA para el iPhone como app web de pantalla de inicio: chat por cuaderno (EII-Chron, EPOC, Hipoacusia) con respuestas con formato y conversaciones guardadas en el teléfono.
+- Búsqueda de estudios en Europe PMC escribiendo en español, con **Explícamelo** para cada estudio.
+- La clave de OpenRouter vive solo en el servidor; se publica dentro de Tailscale con HTTPS. Límite de 60 llamadas a la IA por hora.
+
 ## Windows 1.10.0 · 1 de diciembre de 2026
 
 - **Copia automática:** una vez por semana, al abrir la app, guarda una copia de cada cuaderno en la carpeta elegida (un USB u OneDrive) y conserva las cuatro últimas. Si la carpeta no está, lo avisa en Copias de seguridad.
