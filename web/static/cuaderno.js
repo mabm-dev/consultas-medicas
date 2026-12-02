@@ -1,7 +1,8 @@
 "use strict";
 
 // Mi cuaderno: resultados con gráfica, informes (foto o PDF) y línea de tiempo. Se guarda cifrado en el servidor,
-// en el mismo formato que el cuaderno de la app de Windows. Usa $, estado, llamar y mostrarEstado de app.js.
+// en el mismo formato que el cuaderno de la app de Windows, y una copia en el teléfono para poder usarlo sin conexión
+// (sinconexion.js). Usa $, estado, llamar, errorDeLlamada y mostrarEstado de app.js.
 
 const TIPOS_INFORME = {
   "eii-chron": ["Analítica", "Colonoscopia", "Biopsia", "Ecografía", "Resonancia", "Otro"],
@@ -11,7 +12,7 @@ const TIPOS_INFORME = {
 const TIPOS_ANOTACION = ["Síntomas", "Cita", "Tratamiento", "Nota"];
 const LADO_FOTO = 2400;
 
-let datosCuaderno = null; // { area, version, cuaderno }
+let datosCuaderno = null; // { area, version, base, cuaderno, pendiente }: la copia del cuaderno elegido
 const PARTES = [["sub-resultados", "resultados"], ["sub-diario", "diario"], ["sub-medicacion", "medicacion"], ["sub-informes", "informes"], ["sub-linea", "linea"], ["sub-idi", "idi"], ["sub-consulta", "consulta"]];
 let parte = "resultados";
 let guardando = false;
@@ -53,52 +54,158 @@ function campo(texto, control) {
 
 // ---------- Cargar y guardar ----------
 
+const SIN_CONEXION = "Sin conexión: ves lo guardado en este iPhone. Lo que apuntes se subirá solo cuando vuelva la conexión.";
+const colasCuaderno = {};
+
+/** Las operaciones de un mismo cuaderno van de una en una, para no subir dos veces lo mismo a la vez. */
+function enCola(area, tarea) {
+  const siguiente = (colasCuaderno[area] || Promise.resolve()).catch(() => {}).then(tarea);
+  colasCuaderno[area] = siguiente;
+  return siguiente;
+}
+
+async function leerDelServidor(area) {
+  let respuesta;
+  try {
+    respuesta = await fetch(`/api/cuaderno?area=${encodeURIComponent(area)}`, { cache: "no-store" });
+  } catch {
+    throw errorDeLlamada("No hay conexión con el servidor. Comprueba Tailscale.", 0, true);
+  }
+  let datos = {};
+  try { datos = await respuesta.json(); } catch { /* sin cuerpo */ }
+  if (!respuesta.ok) throw errorDeLlamada(datos.error || "No se pudo cargar el cuaderno.", respuesta.status, respuesta.status >= 500 && !datos.error);
+  return { version: datos.version, cuaderno: completo(datos.cuaderno) };
+}
+
+/** Sube la copia si tiene cambios pendientes (mezclándolos si otro equipo guardó antes) o trae la del servidor. */
+async function sincronizar(area, copia) {
+  if (!copia || !copia.pendiente) {
+    const s = await leerDelServidor(area);
+    return alDia(s.version, s.cuaderno);
+  }
+  let version = copia.version;
+  let cuaderno = copia.cuaderno;
+  for (let intento = 0; ; intento++) {
+    try {
+      const r = await llamar("/api/cuaderno", { area, version, cuaderno });
+      return alDia(r.version, cuaderno);
+    } catch (error) {
+      if (error.codigo !== 409 || intento >= 3) throw error;
+    }
+    const s = await leerDelServidor(area);
+    version = s.version;
+    cuaderno = fusionar(copia.base, copia.cuaderno, s.cuaderno);
+  }
+}
+
+/** El cuaderno de un área al día: { copia, subido, sinConexion }. Sin conexión, el guardado en el teléfono. */
+function cuadernoAlDia(area) {
+  return enCola(area, async () => {
+    const copia = leerCopia(area);
+    try {
+      const nueva = await sincronizar(area, copia);
+      guardarCopia(area, nueva);
+      return { copia: nueva, subido: Boolean(copia && copia.pendiente) };
+    } catch (error) {
+      if (copia && error.sinConexion) return { copia, sinConexion: true };
+      error.copia = copia;
+      throw error;
+    }
+  });
+}
+
+function ponerCuaderno(area, copia) {
+  if (estado.area === area) datosCuaderno = { area, ...copia };
+}
+
 async function cargarCuaderno() {
   const area = estado.area;
-  avisar("Cargando el cuaderno…");
+  const guardada = leerCopia(area);
+  if (guardada && (!datosCuaderno || datosCuaderno.area !== area)) { ponerCuaderno(area, guardada); pintarCuaderno(); }
+  avisar(guardada && guardada.pendiente ? "Subiendo lo apuntado sin conexión…" : "Cargando el cuaderno…");
   try {
-    const respuesta = await fetch(`/api/cuaderno?area=${encodeURIComponent(area)}`, { cache: "no-store" });
-    const datos = await respuesta.json();
-    if (!respuesta.ok) throw new Error(datos.error || "No se pudo cargar el cuaderno.");
+    const { copia, subido, sinConexion } = await cuadernoAlDia(area);
     if (estado.area !== area) return;
-    datosCuaderno = { area, version: datos.version, cuaderno: { Daily: [], Medications: [], ...datos.cuaderno } };
-    avisar("");
+    ponerCuaderno(area, copia);
+    avisar(sinConexion ? SIN_CONEXION : subido ? "Lo apuntado sin conexión ya está subido." : "");
   } catch (error) {
-    datosCuaderno = null;
-    avisar(error.message.startsWith("No se") ? error.message : "No hay conexión con el servidor. Comprueba Tailscale.", true);
+    if (estado.area !== area) return;
+    const copia = error.copia;
+    if (copia && copia.pendiente && error.codigo >= 400 && error.codigo < 500 &&
+        confirm(`No se pudo subir lo apuntado sin conexión en este iPhone: ${error.message}\n\n¿Descartarlo y usar lo que hay en el servidor?`)) {
+      borrarCopia(area);
+      datosCuaderno = null;
+      return cargarCuaderno();
+    }
+    if (copia) ponerCuaderno(area, copia); else datosCuaderno = null;
+    avisar(error.sinConexion ? "No hay conexión con el servidor. Comprueba Tailscale." : error.message, true);
   }
   pintarCuaderno();
 }
 
-/** Aplica un cambio a una copia del cuaderno y la guarda. Si otro equipo guardó antes, recarga y avisa. */
+/** Aplica un cambio al cuaderno y lo sube. Sin conexión queda guardado en el teléfono y se sube después. */
 async function cambiarCuaderno(cambio, hecho) {
   if (!datosCuaderno || guardando) return false;
   guardando = true;
-  const copia = structuredClone(datosCuaderno.cuaderno);
-  cambio(copia);
+  const area = datosCuaderno.area;
   avisar("Guardando…");
   try {
-    const r = await llamar("/api/cuaderno", { area: datosCuaderno.area, version: datosCuaderno.version, cuaderno: copia });
-    datosCuaderno.version = r.version;
-    datosCuaderno.cuaderno = copia;
-    avisar(hecho);
-    pintarCuaderno();
-    return true;
+    return await enCola(area, async () => {
+      const previa = leerCopia(area) || { version: datosCuaderno.version, base: datosCuaderno.base || datosCuaderno.cuaderno,
+        cuaderno: datosCuaderno.cuaderno, pendiente: Boolean(datosCuaderno.pendiente) };
+      const copia = structuredClone(previa.cuaderno);
+      cambio(copia);
+      const apuntada = { version: previa.version, base: previa.base, cuaderno: copia, pendiente: true };
+      const enTelefono = guardarCopia(area, apuntada);
+      try {
+        const nueva = await sincronizar(area, apuntada);
+        guardarCopia(area, nueva);
+        ponerCuaderno(area, nueva);
+        avisar(hecho);
+      } catch (error) {
+        if (!error.sinConexion || !enTelefono) {
+          if (enTelefono) guardarCopia(area, previa);
+          throw error;
+        }
+        ponerCuaderno(area, apuntada);
+        avisar(`${hecho} Sin conexión: queda guardado en este iPhone y se subirá solo.`);
+      }
+      pintarCuaderno();
+      return true;
+    });
   } catch (error) {
     avisar(error.message, true);
-    if (error.message.includes("otro equipo")) { guardando = false; await cargarCuaderno(); avisar(error.message, true); }
     return false;
   } finally {
     guardando = false;
   }
 }
 
+/** Al volver la conexión (o al abrir la app) se sube lo que quedara pendiente en cualquier cuaderno. */
+window.subirPendiente = async () => {
+  if (typeof subirTomasPendientes === "function") subirTomasPendientes();
+  for (const area of Object.keys(TIPOS_INFORME)) {
+    const copia = leerCopia(area);
+    if (!copia || !copia.pendiente) continue;
+    try {
+      const { copia: nueva, subido } = await cuadernoAlDia(area);
+      if (!subido || !datosCuaderno || datosCuaderno.area !== area) continue;
+      ponerCuaderno(area, nueva);
+      // Si se está editando algo, no se repinta para no perderlo.
+      if (!$("vista-cuaderno").hidden && !fichaEditando && !medicamentoEditando && !diaDiario) {
+        pintarCuaderno();
+        avisar("Lo apuntado sin conexión ya está subido.");
+      }
+    } catch { /* se reintenta la próxima vez */ }
+  }
+};
+
 async function subirArchivo(id, blob, tipo) {
   let respuesta;
   try {
     respuesta = await fetch(urlDocumento(id), { method: "POST", headers: { "Content-Type": tipo }, body: blob });
   } catch {
-    throw new Error("No se pudo subir el archivo. Comprueba la conexión.");
+    throw new Error("Las fotos y los PDF necesitan conexión para subirse. Comprueba Tailscale y vuelve a intentarlo.");
   }
   if (!respuesta.ok) {
     let texto = "No se pudo subir el archivo.";

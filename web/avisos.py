@@ -3,6 +3,7 @@
 - El iPhone se suscribe desde la app (tiene que estar en la pantalla de inicio, iOS 16.4 o posterior).
 - Cada medio minuto se mira la medicación con «Avisarme» y sus horas, y las citas de la línea de tiempo: la víspera a
   las 19:00 y el mismo día a las 9:00 (hora de Madrid). Cada aviso se manda una sola vez.
+- Si a los 30 minutos de una toma no se ha pulsado «Tomada» en la app, se vuelve a avisar una vez.
 - Las claves VAPID y las suscripciones se guardan en la carpeta de datos (solo las lee el servicio).
 """
 
@@ -29,6 +30,7 @@ try:
 except Exception:  # noqa: BLE001 - sin base de zonas horarias (Python de Windows): hora de Madrid sin cambio de verano
     ZONA = datetime.timezone(datetime.timedelta(hours=1), "Europe/Madrid")
 MARGEN = datetime.timedelta(minutes=15)  # si el servidor estaba parado justo a la hora, aún avisa durante este rato
+SEGUNDO = datetime.timedelta(minutes=30)  # sin «Tomada» a los 30 minutos, se recuerda otra vez
 TITULOS = {"eii-chron": "EII-Chron", "epoc": "EPOC", "hipoacusia": "Hipoacusia"}
 
 
@@ -104,6 +106,7 @@ class Avisos:
         self.almacen = almacen
         self.sujeto = sujeto
         self.vapid = Vapid(carpeta)
+        self.tomas = cuaderno.Tomas(carpeta)
         self.cerrojo = threading.Lock()
         self.ruta_suscripciones = carpeta / "suscripciones.json"
         self.ruta_enviados = carpeta / "avisos-enviados.json"
@@ -170,6 +173,7 @@ class Avisos:
         """(clave única, título, texto) de los avisos que tocan ahora y no se han mandado."""
         hoy = ahora.date()
         avisos = []
+        marcadas: set[str] | None = None  # las tomas de hoy, solo se leen si hace falta
         for area in cuaderno.CUADERNOS:
             try:
                 datos = self.almacen.leer(area)["cuaderno"]
@@ -183,6 +187,12 @@ class Avisos:
                     if momento <= ahora < momento + MARGEN:
                         dosis = f" ({m['Dose']})" if m.get("Dose") else ""
                         avisos.append((f"med|{m['Id']}|{hoy}|{hora}", "💊 Hora de la medicación", f"{m['Name']}{dosis} · {hora}"))
+                    if momento + SEGUNDO <= ahora < momento + SEGUNDO + MARGEN:
+                        if marcadas is None:
+                            marcadas = set(self.tomas.del_dia(hoy.isoformat()))
+                        if f"{m['Id']}|{hora}" not in marcadas:
+                            avisos.append((f"med2|{m['Id']}|{hoy}|{hora}", "💊 ¿Ya la has tomado?",
+                                           f"{m['Name']} · {hora}. Si ya la tomaste, márcala como «Tomada» en la app."))
             for e in datos.get("Timeline", []):
                 if e.get("Kind") != "Cita":
                     continue

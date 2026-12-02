@@ -7,6 +7,12 @@
 - Cuadernos, comparativas, OCR local, línea de tiempo e investigación.
 - Disponibilidad como proyecto nativo de iOS. La instalación requiere firmar un archivo IPA.
 
+## Web 1.8.0 · 2 de diciembre de 2026
+
+- **Segundo aviso** de la medicación: si a los 30 minutos no se ha marcado «Tomada», el iPhone vuelve a avisar una vez.
+- **Funciona sin conexión**: el cuaderno y las marcas de «Tomada» se guardan también en el iPhone y se suben solos al volver la conexión, mezclados con lo que se haya guardado desde Windows. Las fotos y los PDF siguen necesitando conexión.
+- Si otro equipo guardó antes, el cambio se mezcla y se sube solo, sin pedir que se repita.
+
 ## Web 1.7.0 · 1 de diciembre de 2026
 
 - El **atajo de voz** conoce lo apuntado: medicación, tomas de hoy, próximas citas, resultados y diario.

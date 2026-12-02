@@ -338,16 +338,25 @@ function mostrarEstado(texto, error = false, id = "estado") {
   zona.classList.toggle("error", error);
 }
 
+/** Un error con el código de la respuesta; sinConexion si no se llegó al servidor (o el servidor no está). */
+function errorDeLlamada(texto, codigo, sinConexion = false) {
+  const error = new Error(texto);
+  error.codigo = codigo;
+  error.sinConexion = sinConexion;
+  return error;
+}
+
 async function llamar(ruta, cuerpo) {
   let respuesta;
   try {
     respuesta = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
   } catch {
-    throw new Error("No hay conexión con el servidor. Comprueba que el iPhone tiene internet y Tailscale activado.");
+    throw errorDeLlamada("No hay conexión con el servidor. Comprueba que el iPhone tiene internet y Tailscale activado.", 0, true);
   }
   let datos = {};
   try { datos = await respuesta.json(); } catch { /* sin cuerpo */ }
-  if (!respuesta.ok) throw new Error(datos.error || "No se pudo completar. Prueba de nuevo.");
+  if (!respuesta.ok) throw errorDeLlamada(datos.error || "No se pudo completar. Prueba de nuevo.", respuesta.status,
+    respuesta.status >= 500 && !datos.error);
   return datos;
 }
 
@@ -520,6 +529,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => mostrarVista("hoy"), 0);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && !$("vista-hoy").hidden && window.abrirHoy) window.abrirHoy();
+    if (document.visibilityState !== "visible") return;
+    if (!$("vista-hoy").hidden && window.abrirHoy) window.abrirHoy();
+    else if (window.subirPendiente) window.subirPendiente();
   });
+  window.addEventListener("online", () => { if (window.subirPendiente) window.subirPendiente(); });
 });

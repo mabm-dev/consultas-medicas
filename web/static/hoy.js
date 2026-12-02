@@ -1,7 +1,8 @@
 "use strict";
 
 // «Hoy»: lo primero al abrir la app. Las tomas de hoy de todos los cuadernos, las próximas citas, el diario de hoy del
-// cuaderno elegido y accesos rápidos. Las marcas de «Tomada» se guardan solo en este teléfono.
+// cuaderno elegido y accesos rápidos. Las marcas de «Tomada» se guardan en el servidor (y en el teléfono; sin conexión,
+// se suben después).
 // Usa el, fecha, hoy, $, estado, mostrarVista, nombreCuaderno y avisosPosibles/suscripcionActual de los otros ficheros.
 
 const CUADERNOS_HOY = { "eii-chron": "EII-Chron", "epoc": "EPOC", "hipoacusia": "Hipoacusia" };
@@ -16,16 +17,32 @@ function tomasMarcadas() {
 
 /** Las marcas de hoy: las del servidor (compartidas con el resumen semanal) o, sin conexión, las del teléfono. */
 async function tomasDeHoy() {
+  await subirTomasPendientes();
   try {
     const respuesta = await fetch(`/api/tomas?dia=${hoy()}`, { cache: "no-store" });
-    if (respuesta.ok) return new Set((await respuesta.json()).tomadas);
+    if (respuesta.ok) {
+      const marcadas = new Set((await respuesta.json()).tomadas);
+      for (const t of tomasPendientes()) if (t.dia === hoy()) { if (t.tomada) marcadas.add(t.clave); else marcadas.delete(t.clave); }
+      return marcadas;
+    }
   } catch { /* sin conexión */ }
   return new Set(tomasMarcadas()[hoy()] || []);
 }
 
 async function guardarToma(clave, tomada) {
+  const dia = hoy();
   marcarToma(clave, tomada);
-  try { await llamar("/api/tomas", { dia: hoy(), clave, tomada }); } catch { /* queda en el teléfono */ }
+  try { await llamar("/api/tomas", { dia, clave, tomada }); }
+  catch (error) { if (error.sinConexion) apuntarTomaPendiente(dia, clave, tomada); }
+}
+
+/** Las marcas hechas sin conexión se suben en orden; las que el servidor rechaza se descartan. */
+async function subirTomasPendientes() {
+  for (const t of tomasPendientes()) {
+    try { await llamar("/api/tomas", { dia: t.dia, clave: t.clave, tomada: t.tomada }); }
+    catch (error) { if (error.sinConexion) return; }
+    quitarTomaPendiente(t);
+  }
 }
 
 function marcarToma(clave, tomada) {
@@ -41,15 +58,22 @@ function marcarToma(clave, tomada) {
   try { localStorage.setItem(CLAVE_TOMAS, JSON.stringify(nuevos)); } catch { /* sin espacio: no pasa nada */ }
 }
 
+/** Los tres cuadernos al día (subiendo antes lo pendiente) o, sin conexión, las copias del teléfono. */
 async function leerCuadernos() {
   const resultado = {};
+  let sinConexion = false;
   await Promise.all(Object.keys(CUADERNOS_HOY).map(async (area) => {
     try {
-      const respuesta = await fetch(`/api/cuaderno?area=${area}`, { cache: "no-store" });
-      if (respuesta.ok) resultado[area] = (await respuesta.json()).cuaderno;
-    } catch { /* sin conexión con ese cuaderno */ }
+      const r = await cuadernoAlDia(area);
+      resultado[area] = r.copia.cuaderno;
+      if (r.sinConexion) sinConexion = true;
+      if (datosCuaderno && datosCuaderno.area === area && !guardando) ponerCuaderno(area, r.copia);
+    } catch (error) {
+      if (error.copia) resultado[area] = error.copia.cuaderno;
+      if (error.sinConexion) sinConexion = true;
+    }
   }));
-  return resultado;
+  return { cuadernos: resultado, sinConexion };
 }
 
 function horaAhora() {
@@ -69,13 +93,17 @@ async function pintarHoy() {
   $("saludo-hoy").textContent = saludo;
   $("fecha-hoy").textContent = new Date().toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
   zona.replaceChildren(el("p", { clase: "nota", texto: "Cargando…" }));
-  const cuadernos = await leerCuadernos();
+  const { cuadernos, sinConexion } = await leerCuadernos();
   zona.replaceChildren();
   if (Object.keys(cuadernos).length === 0) {
     zona.append(el("div", { clase: "tarjeta" }, el("p", { texto: "No hay conexión con el servidor. Comprueba que Tailscale está activado." }),
       el("button", { clase: "boton secundario", type: "button", texto: "Volver a intentar", onclick: pintarHoy })));
     return;
   }
+  if (sinConexion)
+    zona.append(el("p", { clase: "nota aviso-sin-conexion", role: "status" },
+      "Sin conexión: ves lo guardado en este iPhone. Lo que apuntes se subirá solo cuando vuelva. ",
+      el("button", { clase: "enlace", type: "button", texto: "Volver a intentar", onclick: pintarHoy })));
 
   // Tomas de hoy, de todos los cuadernos.
   const marcadas = await tomasDeHoy();

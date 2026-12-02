@@ -145,6 +145,28 @@ class PruebasAvisos(unittest.TestCase):
         # Lo enviado se recuerda tras reiniciar el servidor.
         self.assertEqual(avisos.Avisos(self.carpeta, self.almacen, "x").pendientes(en(2, 20, 3)), [])
 
+    def test_segundo_aviso_si_no_se_marca_tomada(self):
+        zona = avisos.ZONA
+        id_med = nuevo_id()
+        datos = json.loads(json.dumps(cuaderno.VACIO))
+        datos["Medications"] = [{"Id": id_med, "Name": "Azatioprina", "Times": ["08:00", "20:00"], "Remind": True},
+                                {"Id": nuevo_id(), "Name": "Sin aviso", "Times": ["08:00"], "Remind": False}]
+        self.almacen.guardar("eii-chron", 0, datos)
+
+        def en(hora, minuto):
+            return datetime.datetime(2026, 12, 2, hora, minuto, tzinfo=zona)
+
+        self.assertEqual(self.avisos.pendientes(en(8, 29)), [])
+        segundo = self.avisos.pendientes(en(8, 31))
+        self.assertEqual([c.split("|")[0] for c, _, _ in segundo], ["med2"])
+        self.assertIn("Azatioprina · 08:00", segundo[0][2])
+        self.assertEqual(self.avisos.pendientes(en(8, 46)), [])  # pasado el margen
+        self.assertEqual(self.avisos.revisar(en(8, 32)), 1)
+        self.assertEqual(self.avisos.revisar(en(8, 33)), 0)  # una sola vez
+        # Marcada como «Tomada»: no se recuerda.
+        cuaderno.Tomas(self.carpeta).marcar("2026-12-02", f"{id_med}|20:00", True)
+        self.assertEqual(self.avisos.pendientes(en(20, 31)), [])
+
 
 @unittest.skipUnless(HAY, "falta cryptography")
 class PruebasArranque(unittest.TestCase):

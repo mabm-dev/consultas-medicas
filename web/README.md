@@ -32,7 +32,8 @@ tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (co
 En **Cuaderno → Medicación → Activar avisos** el iPhone se suscribe a notificaciones (hace falta abrir la app desde su
 icono de la pantalla de inicio e iOS 16.4 o posterior). El servidor (`avisos.py`) revisa cada medio minuto y manda,
 una sola vez cada uno: la hora de cada toma de los medicamentos con «Avisarme», y las citas de la línea de tiempo la
-víspera a las 19:00 y el mismo día a las 9:00 (hora de Madrid). Las notificaciones van cifradas (Web Push, RFC 8291 y
+víspera a las 19:00 y el mismo día a las 9:00 (hora de Madrid). Si a los 30 minutos de una toma no se ha pulsado
+«Tomada» en la pantalla «Hoy», se manda un segundo aviso, también una sola vez. Las notificaciones van cifradas (Web Push, RFC 8291 y
 8292) por el servicio de Apple; las claves VAPID y las suscripciones están en `/var/lib/eii-chron-web`.
 
 ## Resumen semanal
@@ -49,7 +50,14 @@ Se guarda en `/var/lib/eii-chron-web/<cuaderno>/` (`cuaderno.bin` y `documentos/
 `EII_CLAVE_DATOS` de `/etc/eii-chron-web.env`, que `instalar.sh` crea la primera vez. **Sin esa clave el cuaderno no se
 puede leer:** guarda una copia de ese fichero en un sitio seguro y haz copias del contenedor (por ejemplo, una copia
 programada de Proxmox), que incluyen los datos y la clave. Cada guardado lleva la versión leída: si otro equipo guardó
-antes, se rechaza y la app recarga el cuaderno en vez de pisarlo. Las fotos se reducen en el teléfono a JPEG de 2.400 px.
+antes, se rechaza (409) en vez de pisarlo, y el teléfono mezcla su cambio con lo del servidor y lo vuelve a subir. Las
+fotos se reducen en el teléfono a JPEG de 2.400 px.
+
+**Sin conexión** (`static/sinconexion.js`): el teléfono guarda una copia de cada cuaderno (y de las marcas de «Tomada»)
+en su almacenamiento. Sin conexión con el servidor se ve esa copia y lo que se apunte queda pendiente; al volver la
+conexión (o al abrir la app) se sube solo, mezclado con lo que otro equipo haya guardado entretanto: lo añadido o
+cambiado en el teléfono gana, lo borrado en el teléfono se borra y lo demás queda como esté en el servidor. Las fotos y
+los PDF de los informes sí necesitan conexión.
 
 La app de Windows (1.12.0 o posterior) usa este mismo cuaderno cuando pregunta a la IA por el servidor: se trae al
 abrir y sube al guardar. Las pruebas de esa sincronización contra este servidor: `python demo_local.py` (con
