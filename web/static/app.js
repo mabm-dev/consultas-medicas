@@ -1,8 +1,7 @@
 "use strict";
 
-// Las conversaciones se guardan solo en este teléfono (localStorage). El servidor no guarda nada.
+// Copia local con sincronización por cuaderno al abrir o guardar.
 const CLAVE = "eii-chron-web-v1";
-const MAX_CONVERSACIONES = 40;
 const $ = (id) => document.getElementById(id);
 
 const estado = cargar();
@@ -30,19 +29,18 @@ function actual() {
   const todas = lista();
   let conversacion = todas.find((c) => c.id === estado.actual[estado.area]);
   if (!conversacion) {
-    conversacion = todas.find((c) => c.turnos.length === 0) || nueva(false);
+    conversacion = todas.find((c) => !c.contexto && c.turnos.length === 0) || nueva(false);
   }
   return conversacion;
 }
 
 function nueva(pintarAhora = true) {
   const todas = lista();
-  const vacia = todas.find((c) => c.turnos.length === 0);
+  const vacia = todas.find((c) => !c.contexto && c.turnos.length === 0);
   const conversacion = vacia || { id: crypto.randomUUID?.() || String(Date.now()) + Math.random(), titulo: "Nueva conversación", actualizada: Date.now(), turnos: [] };
   if (!vacia) todas.push(conversacion);
-  // Se conservan las más recientes.
+  // Conservar también los hilos antiguos intercambiados con Windows.
   todas.sort((a, b) => b.actualizada - a.actualizada);
-  todas.splice(MAX_CONVERSACIONES);
   if (!todas.includes(conversacion)) todas.unshift(conversacion);
   estado.actual[estado.area] = conversacion.id;
   guardar();
@@ -127,6 +125,7 @@ function pintar() {
   const conversacion = actual();
   const zona = $("conversacion");
   zona.replaceChildren();
+  if (conversacion.contexto) zona.append(mensaje("ia", "Resumen anterior", formato(conversacion.contexto)));
   if (conversacion.turnos.length === 0) {
     const vacio = document.createElement("p");
     vacio.className = "vacio";
@@ -155,10 +154,13 @@ function pintar() {
     }
   });
   const esperando = Boolean(enCurso);
-  $("enviar").disabled = esperando;
+  if (conversacion.resumen) zona.append(mensaje("ia", "Conversación cerrada", formato(conversacion.resumen)));
+  $("nueva").textContent = conversacion.resumen ? "Continuar con resumen" : "Nueva conversación";
+  $("borrar-chat").hidden = esperando || (!conversacion.turnos.length && !conversacion.contexto);
+  $("enviar").disabled = esperando || Boolean(conversacion.resumen);
   $("nueva").disabled = esperando;
   pintarContexto(conversacion);
-  $("pregunta").disabled = esperando && enCurso.id === conversacion.id;
+  $("pregunta").disabled = Boolean(conversacion.resumen) || esperando && enCurso.id === conversacion.id;
   pintarAnteriores();
 }
 
@@ -292,7 +294,7 @@ function bytes(texto) { return new TextEncoder().encode(texto || "").length; }
 
 /** Cuánto ocupa la conversación respecto a lo que la IA puede ver, como el «Contexto %» de Windows. */
 function porcentajeContexto(conversacion) {
-  const total = conversacion.turnos.reduce((suma, t) => suma + bytes(t.pregunta) + (t.respuesta ? bytes(t.respuesta) + 24 : 0), 0);
+  const total = bytes(conversacion.contexto || "") + conversacion.turnos.reduce((suma, t) => suma + bytes(t.pregunta) + (t.respuesta ? bytes(t.respuesta) + 24 : 0), 0);
   return Math.min(100, Math.round(total * 100 / PRESUPUESTO));
 }
 
@@ -313,7 +315,7 @@ function pintarContexto(conversacion) {
 function pintarAnteriores() {
   const caja = $("anteriores");
   caja.replaceChildren();
-  const conTexto = lista().filter((c) => c.turnos.length > 0).sort((a, b) => b.actualizada - a.actualizada);
+  const conTexto = lista().filter((c) => c.turnos.length > 0 || c.contexto).sort((a, b) => b.actualizada - a.actualizada);
   $("ver-anteriores").hidden = conTexto.length === 0;
   for (const c of conTexto) {
     const boton = document.createElement("button");
@@ -364,6 +366,7 @@ async function llamar(ruta, cuerpo) {
 async function enviar(texto) {
   if (enCurso) return;
   const conversacion = actual();
+  if (conversacion.resumen) return;
   if (texto !== null) {
     texto = texto.trim();
     if (!texto) return mostrarEstado("Escribe una pregunta.");
@@ -383,6 +386,7 @@ async function enviar(texto) {
   const mensajes = conversacion.turnos.flatMap((t) => t.respuesta
     ? [{ rol: "user", texto: t.pregunta }, { rol: "assistant", texto: t.respuesta }]
     : [{ rol: "user", texto: t.pregunta }]);
+  if (conversacion.contexto) mensajes[0].texto = "Resumen anterior: " + conversacion.contexto + "\n" + mensajes[0].texto;
   try {
     const datos = await llamar("/api/preguntar", { area, mensajes, con_datos: estado.conDatos === true });
     conversacion.turnos.at(-1).respuesta = datos.respuesta;
@@ -393,6 +397,7 @@ async function enviar(texto) {
     mostrarEstado(error.message, true);
   } finally {
     enCurso = null;
+    sincronizarChat(area);
     if (estado.area === area) pintar();
   }
 }
@@ -502,9 +507,38 @@ function mostrarVista(nombre) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  instalarAreas(estado.areas || {});
+  actualizarBiblioteca();
+  $("crear-area").onclick = async () => {
+    const nombre = prompt("Nombre de la enfermedad (hasta 60 caracteres)")?.trim();
+    if (!nombre) return;
+    try {
+      const areas = await llamar("/api/areas", { names: [nombre] });
+      instalarAreas(areas);
+      guardar();
+      const normalizar = s => s.normalize("NFKC").trim().replace(/\s+/gu, " ").toUpperCase();
+      const clave = Object.keys(areas).find(k => normalizar(areas[k]) === normalizar(nombre));
+      if (clave) {
+        $("cuaderno").value = clave;
+        $("cuaderno").dispatchEvent(new Event("change"));
+      }
+    } catch (e) { mostrarEstado(e.message, true, "estado-sync"); }
+  };
+  $("borrar-chat").onclick = () => {
+    if (enCurso || !confirm("¿Borrar la conversación de todos los dispositivos sincronizados?")) return;
+    const area = estado.area, id = actual().id;
+    estado.bajas ||= {};
+    (estado.bajas[area] ||= []).push(id);
+    estado.conversaciones[area] = lista().filter(c => c.id !== id);
+    delete estado.actual[area];
+    guardar();
+    pintar();
+    sincronizarChat(area);
+  };
   $("cuaderno").value = estado.area;
   $("cuaderno").addEventListener("change", () => {
     estado.area = $("cuaderno").value;
+    sincronizarChat(estado.area);
     guardar();
     $("anteriores").hidden = true;
     mostrarEstado("");
@@ -517,7 +551,19 @@ document.addEventListener("DOMContentLoaded", () => {
   $("pestana-cuaderno").addEventListener("click", () => mostrarVista("cuaderno"));
   $("pestana-hoy").addEventListener("click", () => mostrarVista("hoy"));
   $("formulario").addEventListener("submit", (e) => { e.preventDefault(); enviar($("pregunta").value); });
-  $("nueva").addEventListener("click", () => { $("anteriores").hidden = true; nueva(); $("pregunta").focus(); });
+  $("nueva").addEventListener("click", () => {
+    $("anteriores").hidden = true;
+    const resumen = actual().resumen;
+    const c = nueva(false);
+    if (resumen) {
+      c.contexto = resumen;
+      c.actualizada = Date.now();
+      guardar();
+      sincronizarChat(estado.area);
+    }
+    pintar();
+    $("pregunta").focus();
+  });
   $("ver-anteriores").addEventListener("click", () => { $("anteriores").hidden = !$("anteriores").hidden; });
   $("buscador").addEventListener("submit", buscar);
   $("letra-mas").addEventListener("click", () => cambiarLetra(1));
@@ -530,8 +576,87 @@ document.addEventListener("DOMContentLoaded", () => {
   setTimeout(() => mostrarVista("hoy"), 0);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    actualizarBiblioteca();
     if (!$("vista-hoy").hidden && window.abrirHoy) window.abrirHoy();
     else if (window.subirPendiente) window.subirPendiente();
   });
-  window.addEventListener("online", () => { if (window.subirPendiente) window.subirPendiente(); });
+  window.addEventListener("online", () => { actualizarBiblioteca(); if (window.subirPendiente) window.subirPendiente(); });
 });
+
+// El catálogo contiene etiquetas. Solo se usan claves validadas por el servidor para identificar áreas.
+function instalarAreas(areas) {
+  estado.areas = { ...estado.areas, ...areas };
+  for (const [clave, nombre] of Object.entries(estado.areas)) {
+    if (!/^custom-[a-f0-9]{32}$/.test(clave) || CUADERNOS_HOY[clave]) continue;
+    CUADERNOS_HOY[clave] = nombre;
+    TIPOS_INFORME[clave] = ["Informe", "Analítica", "Prueba", "Imagen", "Otro"];
+    $("cuaderno").add(new Option(nombre, clave));
+  }
+}
+
+async function actualizarBiblioteca() {
+  try {
+    const antes = Object.keys(CUADERNOS_HOY).length;
+    instalarAreas(await llamar("/api/areas", { names: Object.values(estado.areas || {}) }));
+    guardar();
+    if (antes !== Object.keys(CUADERNOS_HOY).length && !$("vista-hoy").hidden) window.abrirHoy();
+    await Promise.all([...new Set([estado.area, ...Object.keys(estado.conversaciones)])].map(sincronizarChat));
+  } catch {
+    mostrarEstado("Enfermedades pendientes de sincronizar", true, "estado-sync");
+  }
+}
+
+const pendientesChat = new Map();
+const erroresChat = new Set();
+
+function sincronizarChat(area) {
+  const anterior = pendientesChat.get(area) || Promise.resolve();
+  const tarea = anterior.then(() => intercambiarChat(area)).then(() => erroresChat.delete(area))
+    .catch(() => erroresChat.add(area)).finally(() => {
+      if (pendientesChat.get(area) === tarea) pendientesChat.delete(area);
+      mostrarEstado(erroresChat.size ? "Chats pendientes de sincronizar" : "", true, "estado-sync");
+    });
+  pendientesChat.set(area, tarea);
+  return tarea;
+}
+
+async function intercambiarChat(area) {
+  if (enCurso?.area === area) return;
+  const listaLocal = estado.conversaciones[area] ||= [];
+  const control = (estado.control ||= {})[area] || { version: -1, vistos: {} };
+  const threads = [];
+  for (const c of listaLocal) {
+    if (!c.turnos.length && !c.contexto) continue;
+    if (!/^[0-9a-f-]{36}$/.test(c.id)) {
+      if (estado.actual[area] === c.id) estado.actual[area] = c.id = nuevoId();
+      else c.id = nuevoId();
+    }
+    if (control.vistos[c.id] === c.actualizada) continue;
+    threads.push({ Id: c.id, Title: c.titulo, Updated: new Date(c.actualizada).toISOString(),
+      Context: c.contexto || null, Summary: c.resumen || null,
+      Turns: c.turnos.map(t => ({ Id: t.id ||= nuevoId(), Question: t.pregunta, Answer: t.respuesta })) });
+  }
+  guardar();
+  const bajas = estado.bajas?.[area] || [];
+  const foto = JSON.stringify([listaLocal, bajas]);
+  const datos = await llamar("/api/chats", { area, version: control.version, threads, deleted: bajas });
+  if (!datos.threads || enCurso?.area === area) return;
+  if (foto !== JSON.stringify([estado.conversaciones[area], estado.bajas?.[area] || []])) {
+    sincronizarChat(area);
+    return;
+  }
+  const recibidos = datos.threads.map(c => ({ id: c.Id, titulo: c.Title, actualizada: Date.parse(c.Updated),
+    contexto: c.Context, resumen: c.Summary,
+    turnos: c.Turns.map(t => ({ id: t.Id, pregunta: t.Question, respuesta: t.Answer })) }));
+  const vacias = listaLocal.filter(c => !c.turnos.length && !c.contexto && !datos.deleted.includes(c.id)
+    && !recibidos.some(r => r.id === c.id));
+  estado.conversaciones[area] = [...recibidos, ...vacias];
+  estado.control[area] = { version: datos.version, vistos: Object.fromEntries(recibidos.map(c => [c.id, c.actualizada])) };
+  if (estado.bajas) delete estado.bajas[area];
+  if (!estado.conversaciones[area].some(c => c.id === estado.actual[area]) ||
+      (recibidos.length && listaLocal.every(c => !c.turnos.length && !c.contexto) && !$("pregunta").value)) {
+    estado.actual[area] = recibidos.sort((a,b) => b.actualizada - a.actualizada)[0]?.id;
+  }
+  guardar();
+  if (area === estado.area) pintar();
+}

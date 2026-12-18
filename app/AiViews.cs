@@ -13,6 +13,7 @@ internal sealed partial class MainWindow
 {
     private sealed class AiConversation(JournalStore storage, HealthArea area)
     {
+        internal readonly SemaphoreSlim Gate = new(1, 1);
         internal JournalStore Storage { get; } = storage;
         internal HealthArea Area { get; } = area;
         internal List<AiThread> Threads { get; set; } = [];
@@ -404,7 +405,7 @@ internal sealed partial class MainWindow
         return card;
     }
 
-    private void SetAiArea(HealthArea area)
+    private AiConversation ConversationFor(HealthArea area)
     {
         if (!conversations.TryGetValue(area.Key, out var current))
         {
@@ -419,7 +420,12 @@ internal sealed partial class MainWindow
             current.Selected = current.Threads.MaxBy(t => t.Updated)!.Id;
             conversations.Add(area.Key, current);
         }
-        chat = current;
+        return current;
+    }
+
+    private void SetAiArea(HealthArea area)
+    {
+        chat = ConversationFor(area);
         updateAiPanel?.Invoke(true);
     }
 
@@ -428,19 +434,20 @@ internal sealed partial class MainWindow
         var current = chat;
         var thread = current.Thread;
         if (ReferenceEquals(requesting, current) && requestingThread == thread.Id) return;
-        if (MessageBox.Show(this, $"¿Borrar «{thread.Title}» de {current.Area.Name}?", "Borrar conversación",
+        if (MessageBox.Show(this, $"¿Borrar «{thread.Title}» de {current.Area.Name} también en los dispositivos sincronizados?", "Borrar conversación",
                 MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         try
         {
             var threads = current.Threads.Where(t => t.Id != thread.Id).ToList();
             if (threads.Count == 0) threads.Add(EmptyThread());
-            current.Storage.SaveConversations(threads);
+            current.Storage.DeleteChat(thread.Id, threads);
             current.Threads = threads;
             current.Drafts.Remove(thread.Id);
             current.Messages.Remove(thread.Id);
             current.Selected = threads.MaxBy(t => t.Updated)!.Id;
             current.VisibleTurns = 15;
             current.Status = "";
+            _ = SyncChats(current);
         }
         catch (Exception) { current.Messages[thread.Id] = "No se pudo borrar la conversación."; }
         updateAiPanel?.Invoke(true);
@@ -464,6 +471,7 @@ internal sealed partial class MainWindow
             chat.Draft = draft;
             chat.VisibleTurns = 15;
             chat.Status = "";
+            if (thread.Context is not null) _ = SyncChats(chat);
             updateAiPanel?.Invoke(true);
             aiComposer?.Focus();
         }
@@ -544,6 +552,7 @@ internal sealed partial class MainWindow
                 current.Messages[thread.Id] = "La pregunta no cabe en el contexto. Reduce su tamaño y vuelve a intentarlo.";
             else
                 CloseThread(current, thread, "Contexto completo. Continúa en una conversación nueva.");
+                _ = SyncChats(current);
             updateAiPanel?.Invoke(true);
             return;
         }
@@ -606,6 +615,7 @@ internal sealed partial class MainWindow
             aiRequest = null;
             requesting = null;
             requestingThread = null;
+            _ = SyncChats(current);
             updateAiPanel?.Invoke(ReferenceEquals(current, chat));
         }
     }

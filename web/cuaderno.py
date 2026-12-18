@@ -10,6 +10,10 @@ Cada guardado lleva el número de versión que se leyó; si otro equipo guardó 
 from __future__ import annotations
 
 import base64
+import hashlib
+import unicodedata
+import uuid
+from datetime import datetime
 import json
 import os
 import re
@@ -241,14 +245,116 @@ def documentos_de(cuaderno: dict) -> set[str]:
     return ids
 
 
+def validar_chat(hilo):
+    if not isinstance(hilo, dict) or not isinstance(hilo.get("Turns"), list):
+        raise ErrorCuaderno("Conversación inválida.")
+    _guid(hilo.get("Id"))
+    _texto(hilo.get("Title"), "Title", 500)
+    for campo in ("Summary", "Context"):
+        _opcional(hilo.get(campo), campo, 100000)
+    try:
+        fecha = datetime.fromisoformat(_texto(hilo.get("Updated"), "Updated", 40))
+        if fecha.tzinfo is None:
+            raise ValueError
+    except ValueError:
+        raise ErrorCuaderno("Fecha inválida.")
+    for turno in hilo["Turns"]:
+        if not isinstance(turno, dict):
+            raise ErrorCuaderno("Turno inválido.")
+        _guid(turno.get("Id"))
+        _texto(turno.get("Question"), "Question", 100000)
+        _opcional(turno.get("Answer"), "Answer", 200000)
+
+
+def contiene(a, b):
+    """Una respuesta completa sustituye a la misma pregunta pendiente, nunca a otra respuesta."""
+    return (a.get("Context") == b.get("Context") and
+            (not b.get("Summary") or a.get("Summary") == b["Summary"]) and
+            len(a["Turns"]) >= len(b["Turns"]) and
+            all(x["Question"] == y["Question"] and (not y.get("Answer") or x.get("Answer") == y["Answer"])
+                for x, y in zip(a["Turns"], b["Turns"])))
+
+
 class Almacen:
     def __init__(self, raiz: Path, cifrador: Cifrador):
         self.raiz = raiz
         self.cifrador = cifrador
-        self.cerrojo = threading.Lock()
+        self.cerrojo = threading.RLock()  # guardar -> leer -> areas
+
+    def _json(self, ruta, clave, inicial):
+        if not ruta.exists():
+            return inicial
+        return json.loads(self.cifrador.descifrar(ruta.read_bytes(), clave.encode()))
+
+    def _guardar_json(self, ruta, clave, valor):
+        datos = json.dumps(valor, ensure_ascii=False, separators=(",", ":")).encode()
+        self._escribir(ruta, self.cifrador.cifrar(datos, clave.encode()))
+
+    def areas(self, nombres=()):
+        if not isinstance(nombres, (list, tuple)) or len(nombres) > 500:
+            raise ErrorCuaderno("Lista de enfermedades inválida.")
+        ruta = self.raiz / "areas.bin"
+        with self.cerrojo:
+            areas = self._json(ruta, "areas", {})
+            antes = len(areas)
+            for original in nombres:
+                nombre = " ".join(unicodedata.normalize("NFKC", _texto(original, "nombre", 200)).split())
+                if (not nombre or len(nombre.encode("utf-16-le")) > 120 or
+                        not any(c.isalpha() or c.isdecimal() for c in nombre) or
+                        any(c in '<>:"/\\|?*' or unicodedata.category(c) == 'Cc' for c in nombre)
+                        or nombre.lower() in CUADERNOS):
+                    raise ErrorCuaderno("Nombre de enfermedad inválido.")
+                # Coincide con HealthArea.Custom y ToUpperInvariant (sin expansiones).
+                mayus = "".join(c.upper() if len(c.upper()) == 1 and c != "ı" else c for c in nombre)
+                clave = "custom-" + hashlib.sha256(mayus.encode()).hexdigest()[:32]
+                areas.setdefault(clave, nombre)
+            if len(areas) > 500:
+                raise ErrorCuaderno("Demasiados cuadernos.")
+            if len(areas) != antes:
+                self._guardar_json(ruta, "areas", areas)
+            return areas
+
+    def chats(self, datos):
+        area = datos.get("area")
+        ruta = self._carpeta(area) / "chats.bin"
+        clave = area + "/chats"
+        nuevos, bajas = datos.get("threads", []), datos.get("deleted", [])
+        if not isinstance(nuevos, list) or not isinstance(bajas, list):
+            raise ErrorCuaderno("Historial inválido.")
+        with self.cerrojo:
+            estado = self._json(ruta, clave, {"threads": {}, "deleted": [], "version": 0})
+            hilos = estado["threads"]
+            borrados = set(estado["deleted"])
+            cambio = False
+            for ident in bajas:
+                if _guid(ident) not in borrados:
+                    borrados.add(ident)
+                    hilos.pop(ident, None)
+                    cambio = True
+            for hilo in nuevos:
+                validar_chat(hilo)
+                ident = hilo["Id"]
+                while ident not in borrados:
+                    previo = hilos.get(ident)
+                    if previo and contiene(previo, hilo):
+                        break
+                    if not previo or contiene(hilo, previo):
+                        hilos[ident] = dict(hilo, Id=ident)
+                        cambio = True
+                        break
+                    # Dos continuaciones incompatibles. Conserva ambas incluso al reintentar.
+                    ident = str(uuid.uuid5(uuid.UUID(ident), json.dumps(hilo["Turns"], sort_keys=True)))
+            if cambio:
+                estado["version"] += 1
+                estado["deleted"] = sorted(borrados)
+                self._guardar_json(ruta, clave, estado)
+            if datos.get("version") == estado["version"] and not nuevos and not bajas:
+                return {"version": estado["version"]}
+            return {"version": estado["version"], "threads": list(hilos.values()), "deleted": estado["deleted"]}
 
     def _carpeta(self, area: str) -> Path:
-        if area not in CUADERNOS:
+        if area not in CUADERNOS and (not isinstance(area, str) or
+                not re.fullmatch("custom-[a-f0-9]{32}", area) or area not in self.areas()):
             raise ErrorCuaderno("Ese cuaderno no existe.", 404)
         return self.raiz / area
 

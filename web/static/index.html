@@ -36,6 +36,8 @@
           <option value="hipoacusia">Hipoacusia</option>
         </select>
       </label>
+      <button id="crear-area" type="button" class="boton secundario pequeno">+ Enfermedad</button>
+      <span id="estado-sync" role="status" class="nota"></span>
     </div>
   </header>
 
@@ -56,6 +58,7 @@
       </div>
       <p id="aviso-lleno" class="aviso-lleno" hidden></p>
       <div id="anteriores" class="anteriores" hidden></div>
+      <button type="button" class="boton secundario pequeno" id="borrar-chat" hidden>Borrar conversación</button>
       <div id="conversacion" class="conversacion" aria-live="polite"></div>
       <p id="estado" class="estado" role="status"></p>
       <label class="con-datos"><input id="con-datos" type="checkbox"> Tener en cuenta mis datos del cuaderno</label>

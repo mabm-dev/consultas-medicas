@@ -6,7 +6,7 @@ namespace Chron;
 
 internal sealed partial class MainWindow
 {
-    // Sincronización con el cuaderno del servidor (eii-salud): solo los tres cuadernos fijos y solo si el equipo
+    // Sincronización con el cuaderno del servidor (eii-salud): si el equipo
     // pregunta a la IA por el servidor (no tiene clave propia).
     private NotebookSync? sync;
     private string? syncStatus;
@@ -15,7 +15,6 @@ internal sealed partial class MainWindow
 
     private bool ServerNotebook(HealthArea area)
     {
-        if (!HealthArea.All.Any(fixedArea => fixedArea.Key == area.Key)) return false;
         try { return rootStore.LoadAiSettings().UsesServer; }
         catch (Exception) { return false; }
     }
@@ -39,6 +38,8 @@ internal sealed partial class MainWindow
         await syncGate.WaitAsync();
         try
         {
+            if (!ReferenceEquals(current, sync)) return;
+            if (area.NeedsGeneratedBrief) await RegisterArea(area);
             if (!ReferenceEquals(current, sync)) return;
             var outcome = await current.PullAsync(personal, () => MessageBox.Show(this,
                 $"El servidor todavía no tiene datos del cuaderno de {area.Name}.\n\n¿Subir los de este equipo para compartirlos " +

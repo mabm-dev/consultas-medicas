@@ -1,5 +1,11 @@
 # Registro de cambios
 
+## Windows 1.15.0 y web 1.9.0
+
+- Sincronización de enfermedades personalizadas y conversaciones por cuaderno al abrir y guardar.
+- Alta de enfermedades desde el iPhone, continuación con resumen y borrado compartido.
+- Conservación de ambas ramas de una conversación si dos dispositivos la continúan por separado.
+
 ## iPhone 1.1.0 · 30 de noviembre de 2026
 
 - Importación de PDF, imágenes y archivos de texto desde Archivos. Selección de fotos desde la fototeca y captura con la cámara.

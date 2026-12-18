@@ -4,7 +4,7 @@ Un servidor pequeño, sin dependencias, que solo escucha en este equipo (127.0.0
 dentro de la red privada («tailscale serve»), así que no queda abierto a internet.
 
 La clave de OpenRouter vive solo aquí, en una variable de entorno. El teléfono nunca la ve: abre la app y pregunta.
-Las conversaciones se guardan en el propio teléfono; el servidor no guarda nada de lo que se pregunta.
+Las conversaciones se sincronizan con el servidor y se guardan cifradas por cuaderno.
 
 Los ajustes de la IA son los de la app de Windows (OpenRouter.cs): mismo modelo, proveedor más barato, razonamiento
 corto y el mismo texto de contexto por cuaderno.
@@ -197,6 +197,8 @@ def contexto(area: str) -> str:
         return (INSTRUCCIONES + "\nQuien pregunta sigue tres cuadernos de salud. Deduce por la pregunta de cuál se trata y "
                 "responde en ese contexto; si no queda claro, responde en general y pregunta a cuál se refiere.\n" +
                 "\n".join(c["contexto"] for c in CUADERNOS.values()))
+    if area.startswith("custom-"):
+        return INSTRUCCIONES + "\nCuaderno personal de salud: " + almacen().areas()[area] + OTRA_ENFERMEDAD
     cuaderno = CUADERNOS.get(area) or CUADERNOS["eii-chron"]
     return INSTRUCCIONES + "\n" + cuaderno["contexto"] + OTRA_ENFERMEDAD
 
@@ -400,8 +402,17 @@ def buscar_estudios(terminos: str, filtro: str, recientes: bool) -> tuple[int, l
     return total, estudios
 
 
+def area_solicitada(datos):
+    area = datos.get("area")
+    if isinstance(area, str) and area.startswith("custom-"):
+        if area not in almacen().areas():
+            raise ErrorVisible("Cuaderno desconocido.", 404)
+        return area
+    return area if area in CUADERNOS else "eii-chron"
+
+
 def api_preguntar(datos: dict) -> dict:
-    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
+    area = area_solicitada(datos)
     mensajes = []
     for mensaje in datos.get("mensajes") or []:
         if not isinstance(mensaje, dict) or mensaje.get("rol") not in ("user", "assistant"):
@@ -507,7 +518,7 @@ def api_estudios(datos: dict) -> dict:
     texto = " ".join(texto.split())
     if len(texto) > MAX_BUSQUEDA:
         raise ErrorVisible("La búsqueda es demasiado larga.", 400)
-    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
+    area = area_solicitada(datos)
     terminos, buscado_como = texto, None
     if datos.get("traducir", True):
         try:
@@ -540,8 +551,8 @@ def api_consulta_pdf(datos: dict) -> bytes:
     notas = texto(datos.get("notas", ""), 50000)
     if not limpios and not notas.strip():
         raise ErrorVisible("Elige al menos un elemento o escribe una pregunta para el resumen.", 400)
-    area = datos.get("area") if datos.get("area") in CUADERNOS else "eii-chron"
-    return pdf.consulta_pdf(CUADERNOS[area]["nombre"], texto(datos.get("fecha", ""), 40), notas, limpios)
+    area = area_solicitada(datos)
+    return pdf.consulta_pdf(CUADERNOS[area]["nombre"] if area in CUADERNOS else almacen().areas()[area], texto(datos.get("fecha", ""), 40), notas, limpios)
 
 
 def api_guardar_cuaderno(datos: dict) -> dict:
@@ -672,7 +683,9 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/documento":
             self.subir_documento()
             return
-        accion = {"/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
+        accion = {"/api/areas": lambda d: almacen().areas(d.get("names", [])),
+                  "/api/chats": lambda d: almacen().chats(d),
+                  "/api/preguntar": api_preguntar, "/api/estudios": api_estudios, "/api/rapida": api_rapida,
                   "/api/ia": pasarela, "/api/cuaderno": api_guardar_cuaderno, "/api/consulta-pdf": api_consulta_pdf,
                   "/api/avisos/suscribir": lambda d: api_avisos("/api/avisos/suscribir", d),
                   "/api/avisos/baja": lambda d: api_avisos("/api/avisos/baja", d),
@@ -732,6 +745,8 @@ class Manejador(BaseHTTPRequestHandler):
             return
         try:
             responder(200, accion(datos))
+        except cuaderno.ErrorCuaderno as error:
+            responder(error.estado, {"error": error.texto})
         except ErrorVisible as error:
             responder(error.estado, {"error": error.texto})
         except Exception:  # noqa: BLE001 - nunca se enseña un error interno

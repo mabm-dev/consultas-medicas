@@ -22,7 +22,9 @@ tailscale serve ──► servidor.py en 127.0.0.1:8095 ──► OpenRouter (co
 ```
 
 - La **clave de OpenRouter** está solo en el servidor (`/etc/eii-chron-web.env`, permisos 600). El teléfono nunca la recibe.
-- El servidor **no guarda** preguntas ni respuestas, y en su registro solo apunta método, ruta y resultado. Las conversaciones se quedan en el propio iPhone.
+- El servidor guarda cifrados el catálogo de enfermedades y los chats por cuaderno. El iPhone conserva una copia en el almacenamiento local del navegador. La sincronización se hace al abrir o recuperar la app, cambiar de cuaderno, guardar o recuperar la conexión. Un dispositivo que ya estaba abierto recibe las novedades al volver a sincronizar.
+- Pulsa **+ Enfermedad** con conexión para añadir un cuaderno. Los nombres equivalentes se unifican. **Anteriores** muestra los chats de ese cuaderno. Al borrar un chat se propaga el borrado. Las respuestas simultáneas incompatibles se guardan en hilos separados.
+- La instalación es personal. Solo deben acceder tus dispositivos autorizados por Tailscale. El servidor puede descifrar los datos con su clave. Las conversaciones anteriores del iPhone se incorporan al abrir la app actualizada.
 - Usa los mismos ajustes que la app de Windows: modelo `deepseek/deepseek-v4.1-flash-1017`, el proveedor más barato (`provider.sort = price`), razonamiento corto, 4.000 tokens de salida y el mismo contexto por cuaderno.
 - Admite como mucho 60 llamadas a la IA por hora (`EII_MAX_POR_HORA`), para que un fallo no dispare el gasto. Si la clave deja de valer o se acaba el saldo, la app dice «Consulta con el administrador».
 - Conviene que la clave sea **solo para esta app** y tenga un límite de gasto en OpenRouter.

@@ -24,6 +24,23 @@ internal static class VerifySync
             using var http = url is null ? new HttpClient(new FakeServer()) : new HttpClient();
             var server = new NotebookServer(http, url ?? "https://servidor.prueba");
             Scenario(server, directory);
+            if (url != null)
+            {
+                var area = HealthArea.Custom("Migraña de prueba");
+                var areas = LibraryServer.Areas(url, [area]).GetAwaiter().GetResult();
+                if (areas.All(x => x.Key != area.Key)) throw new Exception("Custom area mismatch");
+                var empty = new ChatCheckpoint(-1, [], []);
+                var thread = new AiThread(Guid.NewGuid(), "Prueba", DateTimeOffset.UtcNow,
+                    [new(Guid.NewGuid(), "Pregunta", "Respuesta")], "Contexto", "Resumen");
+                LibraryServer.Exchange(url, area.Key, empty, [thread]).GetAwaiter().GetResult();
+                var other = LibraryServer.Exchange(url, area.Key, empty, []).GetAwaiter().GetResult();
+                var copy = other.Threads!.Single(x => x.Id == thread.Id);
+                if (copy.Turns.Single() != thread.Turns.Single() || copy.Summary != thread.Summary)
+                    throw new Exception("Chat did not round-trip");
+                empty.Deleted.Add(thread.Id);
+                var result = LibraryServer.Exchange(url, area.Key, empty, []).GetAwaiter().GetResult();
+                if (result.Threads!.Any(x => x.Id == thread.Id)) throw new Exception("Chat not removed");
+            }
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

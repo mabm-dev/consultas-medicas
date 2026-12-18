@@ -9,7 +9,7 @@ La aplicación organiza informes, resultados y notas en cuadernos separados. El 
 - **Windows** tiene un ejecutable con comparativas, OCR, consultas a la IA y copias locales.
 - **Consulta a la IA en el iPhone:** una app web que se añade a la pantalla de inicio, con chat por cuaderno y búsqueda de estudios en español. La clave de la IA se queda en un servidor propio, dentro de Tailscale. Está en [web/](web/README.md).
 
-Los informes, las conversaciones y las claves se guardan en el equipo que usa la aplicación.
+Los equipos configurados con el servidor privado comparten cuadernos, informes y conversaciones. El servidor cifra los datos en disco. Las claves y los datos personales quedan fuera del repositorio.
 
 La enfermedad de Crohn es una enfermedad inflamatoria intestinal (EII) crónica. Puede causar diarrea, dolor abdominal, cansancio y pérdida de peso. El tratamiento busca controlar la inflamación y mantener la remisión. Cada persona necesita un plan de seguimiento adaptado a su caso. [NIDDK, enfermedad de Crohn](https://www.niddk.nih.gov/health-information/informacion-de-la-salud/enfermedades-digestivas/enfermedad-crohn).
 

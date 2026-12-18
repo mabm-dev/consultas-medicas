@@ -47,6 +47,12 @@ internal sealed partial class MainWindow
 
     private void ShowHome()
     {
+        RenderHome();
+        _ = SyncLibrary();
+    }
+
+    private void RenderHome()
+    {
         activeArea = null;
         demo = false;
         sync = null;
@@ -161,6 +167,7 @@ internal sealed partial class MainWindow
             content.MaxWidth = double.PositiveInfinity;
             Navigate("Vista general");
             _ = StartSync(area);
+            _ = SyncChats(chat);
             return;
         }
         Navigate("Vista general");
